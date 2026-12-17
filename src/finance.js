@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {config} from './config.js';
 import {pool,one,tx,audit,alert} from './db.js';
-import {auth,admin,consumeMfa} from './auth.js';
+import {auth,permit,consumeMfa} from './auth.js';
 import {verifiedRequirements} from './documents.js';
 import {httpError,uuid,positiveUnits,requiredText,hash,equal,gatewaySignature} from './security.js';
 export async function accounts(db,user,asset){
@@ -15,7 +15,7 @@ export async function post(db,{asset,debit,credit,amount,kind,reference,actor=nu
 }
 async function isPaused(db){return (await one(db,"SELECT value FROM settings WHERE key='funds_paused'"))?.value!==false;}
 async function memberEligible(db,user){
- return user.role==='member'&&user.status==='verified'&&!!user.mfa_secret&&await verifiedRequirements(db,user.id);
+ return user.role==='member'&&user.status==='verified'&&!!user.email_verified_at&&!user.mfa_recovery_required&&!!user.mfa_secret&&(await one(db,'SELECT member_compliance_ready($1) AS ready',[user.id])).ready&&await verifiedRequirements(db,user.id);
 }
 async function runCommand(req,fingerprint,fn){
  const {id}=req.session,key=uuid(req.body.key);
@@ -34,7 +34,7 @@ async function runCommand(req,fingerprint,fn){
 export function financeRoutes(app,financialLimiter){
  app.get('/api/finance',auth,async(req,res)=>{
   const id=req.session.id;
-  const user=await one(pool,'SELECT id,role,status,mfa_secret FROM users WHERE id=$1',[id]);
+  const user=await one(pool,'SELECT id,role,status,mfa_secret,email_verified_at,mfa_recovery_required FROM users WHERE id=$1',[id]);
   const rows=(await pool.query(`SELECT a.id,a.symbol,a.network,a.scale,a.active,
     COALESCE(v.balance,0)::text AS vault,COALESCE(p.balance,0)::text AS payment,COALESCE(h.balance,0)::text AS hold,
     d.address FROM assets a LEFT JOIN accounts v ON v.asset_id=a.id AND v.user_id=$1 AND v.kind='vault'
@@ -75,7 +75,7 @@ export function financeRoutes(app,financialLimiter){
    return {id:o.id,status:'queued'};
   });res.status(202).json(result);
  });
- app.get('/api/admin/finance',admin,async(req,res)=>{
+ app.get('/api/admin/finance',permit('finance.read'),async(req,res)=>{
   const assets=(await pool.query(`WITH movements AS (SELECT debit_id AS id,-amount AS delta FROM journal UNION ALL SELECT credit_id,amount FROM journal), totals AS (SELECT id,sum(delta) AS expected FROM movements GROUP BY id) SELECT a.id,a.symbol,a.network,a.scale,a.active,COALESCE(sum(c.balance),0)::text AS net,
   COALESCE(sum(c.balance) FILTER(WHERE c.kind IN ('vault','payment','hold')),0)::text AS liabilities,
   COALESCE(sum(c.balance) FILTER(WHERE c.kind='custody'),0)::text AS custody_offset,
@@ -83,7 +83,7 @@ export function financeRoutes(app,financialLimiter){
   const orders=(await pool.query('SELECT id,product_title,amount::text,status,asset_id,created_at,provider_reference FROM orders ORDER BY created_at DESC LIMIT 200')).rows;
   res.json({gatewayConfigured:config.gateway,paused:await isPaused(pool),assets,orders});
  });
- app.post('/api/admin/finance/pause',admin,financialLimiter,async(req,res)=>{
+ app.post('/api/admin/finance/pause',permit('finance.pause'),financialLimiter,async(req,res)=>{
   // Emergency freeze is one-way from the web UI. Resumption is an offline operational procedure.
   await tx(async db=>{await consumeMfa(db,req.session.id,req.body.code,req.body.password);await db.query("UPDATE settings SET value='true' WHERE key='funds_paused'");await audit(db,req.session.id,'finance.emergency_pause',null);});
   res.json({ok:true});
@@ -101,11 +101,11 @@ export function gatewayAuth(req,res,next){
 export function gatewayRoutes(app,raw,limiter){
  app.get('/gateway/v1/provision',limiter,gatewayAuth,async(req,res)=>{
   if(await isPaused(pool))return res.json([]);
-  res.json((await pool.query(`SELECT u.id AS user_id,a.id AS asset_id,a.symbol,a.network FROM users u CROSS JOIN assets a WHERE u.role='member' AND u.status='verified' AND u.mfa_secret IS NOT NULL AND a.active AND NOT EXISTS(SELECT 1 FROM deposit_addresses d WHERE d.user_id=u.id AND d.asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS(SELECT 1 FROM uploads x JOIN tickets t ON t.upload_id=x.id WHERE x.user_id=u.id AND x.requirement_id=r.id AND t.status='approved' AND x.scan_status='clean')) LIMIT 200`)).rows);
+  res.json((await pool.query(`SELECT u.id AS user_id,a.id AS asset_id,a.symbol,a.network FROM users u CROSS JOIN assets a WHERE u.role='member' AND u.status='verified' AND u.email_verified_at IS NOT NULL AND NOT u.mfa_recovery_required AND u.mfa_secret IS NOT NULL AND member_compliance_ready(u.id) AND a.active AND NOT EXISTS(SELECT 1 FROM deposit_addresses d WHERE d.user_id=u.id AND d.asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS(SELECT 1 FROM uploads x JOIN tickets t ON t.upload_id=x.id WHERE x.user_id=u.id AND x.requirement_id=r.id AND t.status='approved' AND x.scan_status='clean')) LIMIT 200`)).rows);
  });
  app.get('/gateway/v1/orders',limiter,gatewayAuth,async(req,res)=>{
   if(await isPaused(pool))return res.json([]);
-  res.json((await pool.query(`SELECT o.id,o.amount::text,o.destination,a.symbol,a.network,a.scale FROM orders o JOIN assets a ON a.id=o.asset_id JOIN users u ON u.id=o.user_id WHERE o.status='queued' AND a.active AND u.status='verified' AND u.mfa_secret IS NOT NULL AND NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS(SELECT 1 FROM uploads x JOIN tickets t ON t.upload_id=x.id WHERE x.user_id=u.id AND x.requirement_id=r.id AND t.status='approved' AND x.scan_status='clean')) ORDER BY o.created_at LIMIT 200`)).rows);
+  res.json((await pool.query(`SELECT o.id,o.amount::text,o.destination,a.symbol,a.network,a.scale FROM orders o JOIN assets a ON a.id=o.asset_id JOIN users u ON u.id=o.user_id WHERE o.status='queued' AND a.active AND u.status='verified' AND u.email_verified_at IS NOT NULL AND NOT u.mfa_recovery_required AND u.mfa_secret IS NOT NULL AND member_compliance_ready(u.id) AND NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS(SELECT 1 FROM uploads x JOIN tickets t ON t.upload_id=x.id WHERE x.user_id=u.id AND x.requirement_id=r.id AND t.status='approved' AND x.scan_status='clean')) ORDER BY o.created_at LIMIT 200`)).rows);
  });
  app.post('/gateway/v1/events',limiter,raw,gatewayAuth,async(req,res)=>{
   let event;try{event=JSON.parse(req.rawGatewayBody.toString())}catch{throw httpError(400,'Invalid JSON')}

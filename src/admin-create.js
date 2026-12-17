@@ -7,6 +7,7 @@ try{
  const ph=await passwordHash(password);
  const id=await tx(async db=>{
   const u=(await db.query("INSERT INTO users(email,name,password_hash,role,status) VALUES($1,$2,$3,'admin','verified') RETURNING id",[email,name,ph])).rows[0];
+  await db.query("INSERT INTO staff_assignments(user_id,role_id) SELECT $1,id FROM staff_roles WHERE code='owner'",[u.id]);
   await audit(db,null,'admin.bootstrap',u.id);return u.id;
  });
  console.log('Administrator created; enroll MFA before using the back office:',id);

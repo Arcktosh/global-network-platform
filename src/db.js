@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {notificationEmail} from './mail.js';
 import { config } from './config.js';
 export const pool = new pg.Pool({connectionString:config.database, max:12, statement_timeout:15000, idle_in_transaction_session_timeout:15000});
 export const query = (sql, args=[]) => pool.query(sql,args);
@@ -13,4 +14,5 @@ export async function audit(db, actor, action,target, details={}) {
 }
 export async function alert(db,user,title,body,kind='update') {
  await db.query('INSERT INTO alerts(user_id,title,body,kind) VALUES($1,$2,$3,$4)',[user,title,body,kind]);
+ await notificationEmail(db,user,kind);
 }

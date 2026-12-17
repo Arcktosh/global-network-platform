@@ -5,7 +5,7 @@ import net from 'node:net';
 import {spawnSync} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
-test('member onboarding, authorization, gateway idempotency, ledger and purchase settlement', {skip:!process.env.TEST_DATABASE_URL,timeout:90000},async t=>{
+test('member recovery, role controls, dual compliance approval, email queue and ledger regression', {skip:!process.env.TEST_DATABASE_URL,timeout:90000},async t=>{
  // Run only against a disposable database. Synthetic scanner and provider; no real funds.
  const scanner=net.createServer(socket=>{let b=Buffer.alloc(0);socket.on('data',c=>{b=Buffer.concat([b,c]);if(b.length>14&&b.subarray(-4).equals(Buffer.alloc(4)))socket.write('stream: OK\0')})});
  await new Promise(r=>scanner.listen(0,'127.0.0.1',r)); t.after(()=>scanner.close());
@@ -14,12 +14,15 @@ test('member onboarding, authorization, gateway idempotency, ledger and purchase
  const pool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL});
  await pool.query("CREATE ROLE gnp_runtime LOGIN PASSWORD 'synthetic-runtime-only'");
  await pool.query(await readFile(new URL('../db/permissions.sql',import.meta.url),'utf8'));
+ await pool.query("CREATE ROLE gnp_mail LOGIN PASSWORD 'synthetic-mail-only'");
+ await pool.query(await readFile(new URL('../db/mail_permissions.sql',import.meta.url),'utf8'));
+ const mailUrl=new URL(process.env.TEST_DATABASE_URL);mailUrl.username='gnp_mail';mailUrl.password='synthetic-mail-only';process.env.MAIL_DATABASE_URL=mailUrl.toString();
  const runtimeUrl=new URL(process.env.TEST_DATABASE_URL);runtimeUrl.username='gnp_runtime';runtimeUrl.password='synthetic-runtime-only';
  process.env.DATABASE_URL=runtimeUrl.toString();
  const {pool:runtimePool,one,tx}=await import('../src/db.js'),{createApp}=await import('../src/server.js');
- const sec=await import('../src/security.js'),{post,accounts}=await import('../src/finance.js');
+ const sec=await import('../src/security.js'),{post,accounts}=await import('../src/finance.js'),{decodeMail}=await import('../src/mail.js'),{processOne,closeMailPool}=await import('../src/mail-worker.js');
  const server=createApp().listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
- t.after(async()=>{await new Promise(r=>server.close(r));await runtimePool.end();await pool.end()});
+ t.after(async()=>{await new Promise(r=>server.close(r));await runtimePool.end();await closeMailPool();await pool.end()});
  const base='http://127.0.0.1:'+server.address().port,tag=randomUUID().slice(0,8),password='integration-test-password';
  const tick=()=>Math.floor(Date.now()/30000);
  class Client{
@@ -31,22 +34,31 @@ test('member onboarding, authorization, gateway idempotency, ledger and purchase
    const cookie=r.headers.get('set-cookie');if(cookie)this.cookie=cookie.split(';')[0];
    const data=await r.json();assert.equal(r.status,expected,JSON.stringify(data));if(data.csrf)this.csrf=data.csrf;if(data.user?.csrf)this.csrf=data.user.csrf;return data;
   }
-  async mfaSetup(email){
-   await this.call('/mfa/setup','POST',{password});const u=await one(pool,'SELECT * FROM users WHERE email=$1',[email]);
-   const secret=sec.unseal(u.mfa_pending,'mfa:'+u.id);await this.call('/mfa/enable','POST',{code:sec.totp(secret,tick()-1)});return {id:u.id,secret};
+  async mfaSetup(email,pw=password){
+   await this.call('/mfa/setup','POST',{password:pw});const u=await one(pool,'SELECT * FROM users WHERE email=$1',[email]);
+   const secret=sec.unseal(u.mfa_pending,'mfa:'+u.id);const result=await this.call('/mfa/enable','POST',{code:sec.totp(secret,tick()-1)});assert.equal(result.recoveryCodes.length,8);return {id:u.id,secret,codes:result.recoveryCodes};
   }
  }
- const member=new Client(),admin=new Client(),other=new Client();
+ const member=new Client(),admin=new Client(),approver=new Client(),other=new Client();
  const email=tag+'@example.test',adminEmail='admin-'+tag+'@example.test',otherEmail='other-'+tag+'@example.test';
  const ph=await sec.passwordHash(password);
- await pool.query("INSERT INTO users(name,email,password_hash,role,status) VALUES('Admin',$1,$2,'admin','verified')",[adminEmail,ph]);
+ const approverEmail='approver-'+tag+'@example.test';
+ async function seedStaff(email,role){const u=await one(pool,"INSERT INTO users(name,email,password_hash,role,status,email_verified_at) VALUES('Staff',$1,$2,'admin','verified',now()) RETURNING id",[email,ph]);await pool.query('INSERT INTO staff_assignments(user_id,role_id) SELECT $1,id FROM staff_roles WHERE code=$2',[u.id,role]);return u.id}
+ await seedStaff(adminEmail,'owner');await seedStaff(approverEmail,'owner');
+ const tokenFor=async(email,kind)=>{const row=await one(pool,'SELECT * FROM mail_outbox WHERE recipient=$1 AND kind=$2 ORDER BY created_at DESC LIMIT 1',[email,kind]);assert(row?.payload);const {body}=decodeMail(row);const token=body.match(/#(?:verify-email|reset-password|staff-invite)\/([A-Za-z0-9_-]{43})/)[1];assert(!JSON.stringify(row.payload).includes(token));return token;};
+
  await member.call('/register','POST',{name:'Member',email,password},202);
+ const verifyToken=await tokenFor(email,'verify_email');
+ await member.call('/account/verify-email','POST',{token:verifyToken});
+ await member.call('/account/verify-email','POST',{token:verifyToken},400);
  await member.call('/login','POST',{email,password});
  await member.call('/admin/tickets','GET',undefined,403);
  await member.call('/profile','PATCH',{name:'CSRF',phone:'',country:'',newsletter:true},403,'https://evil.example');
  await admin.call('/login','POST',{email:adminEmail,password});
  await admin.call('/admin/tickets','GET',undefined,403);
- await admin.mfaSetup(adminEmail);
+ const adminMfa=await admin.mfaSetup(adminEmail);
+ await approver.call('/login','POST',{email:approverEmail,password});
+ const approverMfa=await approver.mfaSetup(approverEmail);
  const m=await member.mfaSetup(email);
  await admin.call('/admin/members/'+m.id+'/status','POST',{status:'verified'},409);
  const requirements=await member.call('/documents'),reasons=await admin.call('/admin/reasons');
@@ -54,10 +66,49 @@ test('member onboarding, authorization, gateway idempotency, ledger and purchase
  const first=await submit(requirements[0]);await admin.call('/admin/tickets/'+first.ticket+'/review','POST',{decision:'denied',reason_id:reasons[0].id,note:'Resubmit'});
  assert.equal((await member.call('/documents'))[0].status,'denied');
  for(const r of requirements){const a=await submit(r);await admin.call('/admin/tickets/'+a.ticket+'/review','POST',{decision:'approved'});}
- await admin.call('/admin/members/'+m.id+'/status','POST',{status:'verified'});
+ await admin.call('/admin/members/'+m.id+'/status','POST',{status:'verified'},409);
+ const comp=await admin.call('/admin/compliance');
+ const assessment={risk_id:comp.risks.find(r=>!r.requires_escalation).id,recommendation:'approve',note:'Synthetic manual checks',results:comp.checks.map(c=>({check_id:c.id,outcome:'pass',evidence_ref:'fixture-'+c.id}))};
+ const reviewed=await admin.call('/admin/compliance/'+m.id+'/submit','POST',assessment,201);
+ await admin.call('/admin/compliance/cases/'+reviewed.id+'/decide','POST',{decision:'approve',note:'Own request'},403);
+ await member.call('/profile','PATCH',{name:'Changed identity',phone:'',country:'',newsletter:false});
+ await approver.call('/admin/compliance/cases/'+reviewed.id+'/decide','POST',{decision:'approve',note:'Stale identity'},409);
+ await member.call('/profile','PATCH',{name:'Member',phone:'',country:'',newsletter:false});
+
+ await approver.call('/admin/compliance/cases/'+reviewed.id+'/decide','POST',{decision:'approve',note:'Independently reviewed synthetic evidence'});
+ assert.equal((await member.call('/compliance/status')).membership,'verified');
+ assert.equal((await member.call('/compliance/status')).compliance_ready,true);
+ const policy=await one(pool,"INSERT INTO compliance_checks(label,description,required,active) VALUES($1,'Synthetic changed policy',true,true) RETURNING id",['New test policy '+tag]);
+ assert.equal((await member.call('/compliance/status')).compliance_ready,false);
+ await pool.query('UPDATE compliance_checks SET active=false WHERE id=$1',[policy.id]);
+ // Staff invitation is approved by another owner; cannot grant owner or modify an existing member.
+ const directory=await admin.call('/admin/staff'),supportRole=directory.roles.find(r=>r.code==='support');
+ const supportEmail='support-'+tag+'@example.test';
+ const change=await admin.call('/admin/staff/changes','POST',{action:'invite',email:supportEmail,name:'Support fixture',role_id:supportRole.id,reason:'Synthetic invitation',password,code:sec.totp(adminMfa.secret,tick())},201);
+ await admin.call('/admin/staff/changes/'+change.id+'/decide','POST',{decision:'approve',note:'Own request',password,code:sec.totp(adminMfa.secret,tick()+1)},403);
+ await approver.call('/admin/staff/changes/'+change.id+'/decide','POST',{decision:'approve',note:'Independent approval',password,code:sec.totp(approverMfa.secret,tick())});
+ const invite=await tokenFor(supportEmail,'staff_invite'),support=new Client();
+ await support.call('/staff/invite/accept','POST',{token:invite,password});
+ await support.call('/staff/invite/accept','POST',{token:invite,password},400);
+ await support.call('/login','POST',{email:supportEmail,password});
+ const supportMfa=await support.mfaSetup(supportEmail);
+ await support.call('/threads');await support.call('/admin/tickets','GET',undefined,403);await support.call('/admin/members','GET',undefined,403);await support.call('/admin/finance','GET',undefined,403);
+ const observer=directory.roles.find(r=>r.code==='finance_observer');
+ const roleChange=await admin.call('/admin/staff/changes','POST',{action:'role_change',target_id:supportMfa.id,role_id:observer.id,reason:'Synthetic reassignment',password,code:sec.totp(adminMfa.secret,tick()+1)},201);
+ await approver.call('/admin/staff/changes/'+roleChange.id+'/decide','POST',{decision:'approve',note:'Independent reassignment',password,code:sec.totp(approverMfa.secret,tick()+1)});
+ await support.call('/admin/finance','GET',undefined,401);
+ support.cookie='';support.csrf='';await support.call('/login','POST',{email:supportEmail,password});
+ await support.call('/mfa/login','POST',{code:sec.totp(supportMfa.secret,tick())});
+ await support.call('/admin/finance');await support.call('/admin/finance/pause','POST',{password,code:sec.totp(supportMfa.secret,tick()+1)},403);
+ 
+ 
  const thread=await member.call('/threads','POST',{subject:'Support',body:'Question'},201);
  await admin.call('/threads/'+thread.id+'/messages','POST',{body:'Reply'});
- await other.call('/register','POST',{name:'Other',email:otherEmail,password},202);await other.call('/login','POST',{email:otherEmail,password});
+ await other.call('/register','POST',{name:'Other',email:otherEmail,password},202);
+ const expired=await tokenFor(otherEmail,'verify_email');
+ await pool.query("UPDATE account_tokens SET expires_at=now()-interval '1 minute' WHERE token_hash=$1",[sec.hash(expired)]);
+ await other.call('/account/verify-email','POST',{token:expired},400);
+ await other.call('/login','POST',{email:otherEmail,password});
  await other.call('/threads/'+thread.id,'GET',undefined,404);
  const asset=await one(pool,"INSERT INTO assets(symbol,network,scale,min_confirmations,active) VALUES($1,'testnet-fixture',6,2,true) RETURNING id",['TEST-'+tag]);
  const merchant=await one(pool,"INSERT INTO merchants(name,asset_id,destination,active) VALUES('Synthetic merchant',$1,'fixture-destination',true) RETURNING id",[asset.id]);
@@ -89,4 +140,45 @@ test('member onboarding, authorization, gateway idempotency, ledger and purchase
  const totals=(await admin.call('/admin/finance')).assets.find(a=>a.id===asset.id);assert.equal(totals.net,'0');assert.equal(totals.mismatched_accounts,0);
  await assert.rejects(runtimePool.query('UPDATE accounts SET balance=999 WHERE id=$1',[ac.vault.id]),/permission denied/);
  await assert.rejects(pool.query('DELETE FROM journal WHERE asset_id=$1',[asset.id]),/immutable/);
+ // Password reset revokes every existing session without weakening MFA.
+ await assert.rejects(runtimePool.query('SELECT payload FROM mail_outbox LIMIT 1'),/permission denied/);
+ const before=(await member.call('/account/sessions'));assert(before.some(x=>x.current));
+ await member.call('/account/notifications','PATCH',{preferences:{document:false,message:false,news:true}});
+ await other.call('/account/password-reset/request','POST',{email:'missing-'+tag+'@example.test'},202);
+ await other.call('/account/password-reset/request','POST',{email},202);
+ const reset=await tokenFor(email,'password_reset'),newPassword='replacement-integration-password';
+ await other.call('/account/password-reset','POST',{token:reset,password:newPassword});
+ await other.call('/account/password-reset','POST',{token:reset,password:newPassword},400);
+ await member.call('/finance','GET',undefined,401);
+ member.cookie='';member.csrf='';
+ await member.call('/login','POST',{email,password},401);
+ await member.call('/login','POST',{email,password:newPassword});
+ await member.call('/finance','GET',undefined,403);
+ await member.call('/mfa/recovery/start','POST',{code:m.codes[0]});
+ await member.call('/finance','GET',undefined,403);
+ await member.call('/admin/tickets','GET',undefined,403);
+ await member.call('/mfa/recovery/setup','POST',{password:newPassword});
+ const pending=await one(pool,'SELECT mfa_pending FROM users WHERE id=$1',[m.id]);
+ const newSecret=sec.unseal(pending.mfa_pending,'mfa:'+m.id);
+ const regenerated=await member.call('/mfa/recovery/finish','POST',{code:sec.totp(newSecret,tick()-1)});
+ assert.equal(regenerated.recoveryCodes.length,8);
+ await member.call('/finance');
+ await member.call('/logout','POST',{});
+ member.cookie='';member.csrf='';
+ await member.call('/login','POST',{email,password:newPassword});
+ await member.call('/mfa/recovery/start','POST',{code:m.codes[0]},403);
+ await member.call('/mfa/login','POST',{code:sec.totp(newSecret,tick())});
+ await member.call('/finance');
+ // Newsletter delivery respects consent and stores only encrypted token payloads.
+ await member.call('/profile','PATCH',{name:'Member',country:'',phone:'',newsletter:true});
+ const draft=await admin.call('/admin/news','POST',{title:'Fixture update',body:'Synthetic newsletter'});
+ await admin.call('/admin/news/'+draft.id+'/publish','POST',{});
+ assert(await one(pool,'SELECT 1 FROM mail_outbox WHERE user_id=$1 AND newsletter_id=$2',[m.id,draft.id]));
+ const sent=[];let loops=0;
+ while(await processOne({sendMail:async mail=>sent.push(mail)},'synthetic@example.test')&&++loops<100){}
+ assert(sent.some(x=>x.subject.includes('Fixture update')));
+ assert(!await one(pool,"SELECT id FROM mail_outbox WHERE status IN ('sent','cancelled') AND payload IS NOT NULL"));
+ await other.call('/account/sessions/revoke','POST',{id:before[0].id});
+ assert((await member.call('/account/sessions')).length>=1);
+
 });

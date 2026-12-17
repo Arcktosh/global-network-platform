@@ -8,6 +8,8 @@ import {authRoutes,loadSession,csrf} from './auth.js';
 import {documentRoutes} from './documents.js';
 import {communicationRoutes} from './communication.js';
 import {financeRoutes,gatewayRoutes} from './finance.js';
+import {staffRoutes} from './staff.js';
+import {complianceRoutes} from './compliance.js';
 export function createApp(){
  const app=express();
  app.disable('x-powered-by');
@@ -18,7 +20,9 @@ export function createApp(){
  app.use(limit(60000,240));
  gatewayRoutes(app,express.raw({type:'application/json',limit:'64kb'}),limit(60000,120));
  app.use('/api',express.json({limit:'64kb'}),loadSession,csrf);
- authRoutes(app,limit(900000,20));
+ authRoutes(app,limit(900000,40));
+ staffRoutes(app,limit(900000,20));
+ complianceRoutes(app);
  documentRoutes(app,limit(60000,8));
  communicationRoutes(app);
  financeRoutes(app,limit(60000,10));

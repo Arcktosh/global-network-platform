@@ -4,6 +4,10 @@ Responsive member workspace and administrator back office, backed by PostgreSQL.
 
 **Release status: initial implementation / staging only. Do not accept real customer funds or identity documents until the production controls and independent review in [SECURITY.md](SECURITY.md) are complete.** The application does not have a blockchain wallet, private key, exchange integration, or a deployed settlement provider. Financial operations default to disabled and paused. There are no preloaded balances, assets or merchants.
 
+## Phase 2 operations
+
+See [OPERATIONS.md](OPERATIONS.md) for the upgrade procedure, role-separated administration, manual two-person compliance assessment, email verification/reset, MFA recovery codes, sessions and SMTP delivery. Production remains disabled by default.
+
 ## Features
 
 - Member profile, authenticator MFA, session management, status and verification checklist.
@@ -33,7 +37,7 @@ unset BOOTSTRAP_PASSWORD
 npm start
 ```
 
-Open http://localhost:3000. Sign in with the provisioned admin, then enroll a TOTP authenticator via Profile & security. Register a different member separately to test onboarding. The seed migration stores two example requirements and five editable reasons in PostgreSQL. The application has no default administrator or shared password.
+Open http://localhost:3000. Sign in with the provisioned admin, then enroll a TOTP authenticator via Profile & security. Register a different member separately to test onboarding. Configure the test SMTP worker and provision a second trusted owner for an independent decision; see OPERATIONS.md. The seed migration stores two example requirements and five editable reasons in PostgreSQL. The application has no default administrator or shared password.
 
 For a local synthetic document-only demonstration, set `ALLOW_UNSCANNED_DEMO=true`. Demo files cannot satisfy live verified membership. **Do not use actual personal files in demo mode.** In normal mode configure CLAMD_HOST and CLAMD_PORT; unavailable scanning quarantines the upload and creates a ticket. The admin can retry scanning or deny with a reason. ClamAV must be configured to scan the configured maximum document size and archive/embedded content limits appropriately.
 
@@ -44,7 +48,7 @@ For a local synthetic document-only demonstration, set `ALLOW_UNSCANNED_DEMO=tru
 - Configure document scanning on a private network, encrypted backups, point-in-time recovery, secret backup and rotation procedures, monitoring and a separate identity/account recovery workflow.
 - Review and provision supported assets, approved merchants and products offline in PostgreSQL. An asset's integer scale and network must never change after first use. New assets and merchants default inactive. Avoid arbitrary recipient addresses or client-supplied pricing.
 - Keep `ENABLE_GATEWAY=false` and `settings.funds_paused=true` until all live acceptance gates are met. Resuming after an emergency pause is deliberately not available in the back office.
-- Alerts and newsletters are in-app only; email, SMS, password reset, email ownership verification, account recovery, external withdrawals, refunds, chargebacks and provider-specific chain/reorg handling are not yet implemented.
+- In-app alerts and opt-in email notifications are supported by the optional separate SMTP worker. Email verification, password reset, MFA recovery codes and session revocation are implemented. SMS, mailbox bounce handling, offline identity recovery, external withdrawals, refunds, chargebacks and provider-specific chain/reorg handling are not implemented.
 
 ## Tests
 

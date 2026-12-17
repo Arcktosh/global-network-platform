@@ -3,7 +3,7 @@ import net from 'node:net';
 import {randomUUID} from 'node:crypto';
 import {config} from './config.js';
 import {pool,tx,one,audit,alert} from './db.js';
-import {auth,admin} from './auth.js';
+import {auth,permit,hasPermission,admin} from './auth.js';
 import {hash,seal,unseal,requiredText,uuid,httpError} from './security.js';
 export function detectMime(b){
  if(b.subarray(0,5).toString()==='%PDF-')return 'application/pdf';
@@ -57,22 +57,22 @@ export function documentRoutes(app,uploadLimiter){
  });
  app.get('/api/documents/file/:id',auth,async(req,res)=>{
   const id=uuid(req.params.id),u=await one(pool,'SELECT * FROM uploads WHERE id=$1',[id]);
-  const isAdmin=req.session.role==='admin'&&req.session.mfa_verified;
+  const isAdmin=hasPermission(req,'tickets.review');
   if(!u||(!isAdmin&&u.user_id!==req.session.id))throw httpError(404,'File not found');
   if(u.scan_status!=='clean'&&!(config.demo&&u.scan_status==='demo'))throw httpError(423,'File is quarantined');
   const data=unseal(u.encrypted_data,'upload:'+id);
   await audit(pool,req.session.id,'document.download',id);
   res.set({'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+u.filename+'"','Content-Length':String(data.length)}).send(data);
  });
- app.get('/api/admin/tickets',admin,async (req,res)=>res.json((await pool.query(`SELECT t.*,u.id AS upload_id,u.user_id,u.filename,u.scan_status,u.byte_size,r.title,m.name,m.email FROM tickets t JOIN uploads u ON u.id=t.upload_id JOIN verification_requirements r ON r.id=u.requirement_id JOIN users m ON m.id=u.user_id ORDER BY (t.status='pending') DESC,t.created_at DESC LIMIT 300`)).rows));
- app.post('/api/admin/tickets/:id/rescan',admin,uploadLimiter,async(req,res)=>{
+ app.get('/api/admin/tickets',permit('tickets.review'),async (req,res)=>res.json((await pool.query(`SELECT t.*,u.id AS upload_id,u.user_id,u.filename,u.scan_status,u.byte_size,r.title,m.name,m.email FROM tickets t JOIN uploads u ON u.id=t.upload_id JOIN verification_requirements r ON r.id=u.requirement_id JOIN users m ON m.id=u.user_id ORDER BY (t.status='pending') DESC,t.created_at DESC LIMIT 300`)).rows));
+ app.post('/api/admin/tickets/:id/rescan',permit('tickets.review'),uploadLimiter,async(req,res)=>{
   const id=uuid(req.params.id),u=await one(pool,'SELECT u.* FROM uploads u JOIN tickets t ON t.upload_id=u.id WHERE t.id=$1 AND t.status=\'pending\'',[id]);
   if(!u)throw httpError(404,'Pending ticket not found');
   const status=await scan(unseal(u.encrypted_data,'upload:'+u.id));
   await tx(async db=>{await db.query('UPDATE uploads SET scan_status=$2 WHERE id=$1',[u.id,status==='infected'?'quarantined':status]);await audit(db,req.session.id,'document.rescan',u.id,{status})});
   res.json({status});
  });
- app.post('/api/admin/tickets/:id/review',admin,async(req,res)=>{
+ app.post('/api/admin/tickets/:id/review',permit('tickets.review'),async(req,res)=>{
   const id=uuid(req.params.id),decision=req.body.decision,note=requiredText(req.body.note||'',2000,0);
   if(!['approved','denied'].includes(decision))throw httpError(400,'Invalid decision');
   await tx(async db=>{
@@ -87,8 +87,8 @@ export function documentRoutes(app,uploadLimiter){
    await audit(db,req.session.id,'ticket.'+decision,id,{reason:reason?.id});
   });res.json({ok:true});
  });
- app.get('/api/admin/requirements',admin,async(req,res)=>res.json((await pool.query('SELECT * FROM verification_requirements ORDER BY sort_order,title')).rows));
- app.post('/api/admin/requirements',admin,async(req,res)=>{
+ app.get('/api/admin/requirements',permit('configuration.manage'),async(req,res)=>res.json((await pool.query('SELECT * FROM verification_requirements ORDER BY sort_order,title')).rows));
+ app.post('/api/admin/requirements',permit('configuration.manage'),async(req,res)=>{
   const {id,title,description,allowed_mimes,max_bytes,required,active,sort_order}=req.body;
   if(!Array.isArray(allowed_mimes)||!allowed_mimes.length||allowed_mimes.some(x=>!mimeExtensions[x])||!Number.isInteger(max_bytes)||max_bytes<1||max_bytes>10485760||typeof required!=='boolean'||typeof active!=='boolean'||!Number.isInteger(sort_order))throw httpError(400,'Invalid requirement settings');
   const args=[requiredText(title,150),requiredText(description||'',2000,0),[...new Set(allowed_mimes)],max_bytes,required,active,sort_order];
@@ -97,21 +97,21 @@ export function documentRoutes(app,uploadLimiter){
    if(!r)throw httpError(404,'Requirement not found');await audit(db,req.session.id,'requirement.saved',r.id);return r;
   });res.json(r);
  });
- app.get('/api/admin/reasons',admin,async(req,res)=>res.json((await pool.query('SELECT * FROM rejection_reasons ORDER BY label')).rows));
- app.post('/api/admin/reasons',admin,async(req,res)=>{
+ app.get('/api/admin/reasons',(req,res,next)=>admin(req,res,()=>{if(!hasPermission(req,'configuration.manage')&&!hasPermission(req,'tickets.review'))throw httpError(403,'Permission denied');next()}),async(req,res)=>res.json((await pool.query('SELECT * FROM rejection_reasons ORDER BY label')).rows));
+ app.post('/api/admin/reasons',permit('configuration.manage'),async(req,res)=>{
   const {id,label,active}=req.body;if(typeof active!=='boolean')throw httpError(400,'Invalid status');
   const r=await tx(async db=>{
    const r=id?await one(db,'UPDATE rejection_reasons SET label=$1,active=$2 WHERE id=$3 RETURNING id',[requiredText(label,180),active,uuid(id)]):await one(db,'INSERT INTO rejection_reasons(label,active) VALUES($1,$2) RETURNING id',[requiredText(label,180),active]);
    if(!r)throw httpError(404,'Reason not found'); await audit(db,req.session.id,'reason.saved',r.id);return r;
   });res.json(r);
  });
- app.get('/api/admin/members',admin,async(req,res)=>res.json((await pool.query("SELECT id,name,email,phone,country,status,created_at,(mfa_secret IS NOT NULL) AS mfa_enabled FROM users WHERE role='member' ORDER BY created_at DESC LIMIT 500")).rows));
- app.post('/api/admin/members/:id/status',admin,async(req,res)=>{
+ app.get('/api/admin/members',permit('members.read'),async(req,res)=>res.json((await pool.query("SELECT id,name,email,phone,country,status,created_at,(email_verified_at IS NOT NULL) AS email_verified,(mfa_secret IS NOT NULL) AS mfa_enabled FROM users WHERE role='member' ORDER BY created_at DESC LIMIT 500")).rows));
+ app.post('/api/admin/members/:id/status',permit('members.suspend'),async(req,res)=>{
   const id=uuid(req.params.id),status=req.body.status;if(!['verified','pending','suspended'].includes(status))throw httpError(400,'Invalid status');
   await tx(async db=>{
    const u=await one(db,"SELECT * FROM users WHERE id=$1 AND role='member' FOR UPDATE",[id]);
    if(!u)throw httpError(404,'Member not found');
-   if(status==='verified'&&!await verifiedRequirements(db,id))throw httpError(409,'Required documents must be approved and malware-scanned');
+   if(status==='verified')throw httpError(409,'Verification requires a separate compliance reviewer and approver');
    await db.query('UPDATE users SET status=$2 WHERE id=$1',[id,status]);
    if(status==='suspended')await db.query('DELETE FROM sessions WHERE user_id=$1',[id]);
    await alert(db,id,'Account status updated','Your account is now '+status+'.','account');
