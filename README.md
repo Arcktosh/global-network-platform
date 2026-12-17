@@ -1,1 +1,59 @@
-# global-network-platform
+# Global Network Platform
+
+Responsive member workspace and administrator back office, backed by PostgreSQL. Open self-registration creates a **pending** account; an administrator with authenticator MFA manually verifies the member after approved, malware-scanned required documents.
+
+**Release status: initial implementation / staging only. Do not accept real customer funds or identity documents until the production controls and independent review in [SECURITY.md](SECURITY.md) are complete.** The application does not have a blockchain wallet, private key, exchange integration, or a deployed settlement provider. Financial operations default to disabled and paused. There are no preloaded balances, assets or merchants.
+
+## Features
+
+- Member profile, authenticator MFA, session management, status and verification checklist.
+- Admin-managed requirements (file types, maximum size, required/optional, ordering) and rejection reasons; upload creates an associated approval ticket, with a retained reason snapshot and audit event.
+- Private encrypted document storage, content signatures, size checks, ClamAV scanning, quarantine and explicit attachment downloads.
+- Support conversations, replies, closure, newsletter drafts and publishing, in-app alerts with read status and newsletter preferences.
+- Per-asset vault, payment and reserved balances; exact integer units; atomic balanced journal postings; purchase reservations and provider-confirmed settlement or release.
+- Signed provider gateway contract; confirmed deposit deduplication, immutable ledger and audit records, admin read-only oversight and emergency pause.
+
+## Local setup
+
+Requires Node.js 22+ (24 recommended), PostgreSQL 16/17 or later, and ClamAV for real document scanning.
+
+```bash
+cp .env.example .env
+npm ci --ignore-scripts
+# Generate a random key, paste the result into DATA_KEY in .env
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# Set DATABASE_URL to an existing empty PostgreSQL database.
+npm run migrate
+# Set these variables securely in your local terminal, not in git:
+export BOOTSTRAP_EMAIL=admin@example.test
+export BOOTSTRAP_NAME='Platform Administrator'
+read -rs -p 'Admin password (16+ characters): ' BOOTSTRAP_PASSWORD; export BOOTSTRAP_PASSWORD
+npm run admin:create
+unset BOOTSTRAP_PASSWORD
+npm start
+```
+
+Open http://localhost:3000. Sign in with the provisioned admin, then enroll a TOTP authenticator via Profile & security. Register a different member separately to test onboarding. The seed migration stores two example requirements and five editable reasons in PostgreSQL. The application has no default administrator or shared password.
+
+For a local synthetic document-only demonstration, set `ALLOW_UNSCANNED_DEMO=true`. Demo files cannot satisfy live verified membership. **Do not use actual personal files in demo mode.** In normal mode configure CLAMD_HOST and CLAMD_PORT; unavailable scanning quarantines the upload and creates a ticket. The admin can retry scanning or deny with a reason. ClamAV must be configured to scan the configured maximum document size and archive/embedded content limits appropriately.
+
+## Deployment and operations
+
+- Set `NODE_ENV=production`, a real HTTPS `APP_ORIGIN`, and securely managed separate random data and gateway secrets. Terminate TLS at a trusted reverse proxy; use `TRUST_PROXY=true` only behind exactly one trusted proxy and block direct app access.
+- Apply migrations with a database owner using `MIGRATION_DATABASE_URL`. Create a separate `gnp_runtime` login role and apply `db/permissions.sql` as the owner, then point the service at the restricted role. Run bootstrap using the migration owner credentials; never expose those credentials to HTTP runtime.
+- Configure document scanning on a private network, encrypted backups, point-in-time recovery, secret backup and rotation procedures, monitoring and a separate identity/account recovery workflow.
+- Review and provision supported assets, approved merchants and products offline in PostgreSQL. An asset's integer scale and network must never change after first use. New assets and merchants default inactive. Avoid arbitrary recipient addresses or client-supplied pricing.
+- Keep `ENABLE_GATEWAY=false` and `settings.funds_paused=true` until all live acceptance gates are met. Resuming after an emergency pause is deliberately not available in the back office.
+- Alerts and newsletters are in-app only; email, SMS, password reset, email ownership verification, account recovery, external withdrawals, refunds, chargebacks and provider-specific chain/reorg handling are not yet implemented.
+
+## Tests
+
+```bash
+npm test
+# Integration creates synthetic data and changes settings; use a DISPOSABLE database only.
+TEST_DATABASE_URL=postgres://user:password@localhost:5432/gnp_test npm test
+```
+
+CI provisions PostgreSQL 17 and runs unit/integration tests plus dependency audit. The integration uses an intentionally synthetic ClamAV response and signed synthetic provider events; it does not validate a real chain, custody provider, actual malware detection or regulatory requirements.
+
+See [GATEWAY.md](GATEWAY.md) for the contract and [SECURITY.md](SECURITY.md) for the production acceptance checklist.
