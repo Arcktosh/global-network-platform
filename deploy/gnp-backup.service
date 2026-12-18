@@ -1,0 +1,15 @@
+[Unit]
+Description=Global Network encrypted database backup
+[Service]
+Type=oneshot
+User=gnp-backup
+Group=gnp-backup
+WorkingDirectory=/opt/global-network-platform
+EnvironmentFile=/etc/gnp/backup.env
+ExecStart=/bin/bash /opt/global-network-platform/scripts/backup.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/gnp-backups
+UMask=0077

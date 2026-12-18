@@ -1,0 +1,71 @@
+name: Recovery drill
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+jobs:
+  encrypted-backup-restore:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: gnp_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U test -d gnp_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://test:test@localhost:5432/gnp_test
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: test
+      PGPASSWORD: test
+      PGDATABASE: gnp_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y postgresql-client-16 age
+      - run: npm ci --ignore-scripts
+      - run: npm run test:integration
+      - name: Encrypt, verify and restore disposable synthetic database
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          export BACKUP_DIR="$work"
+          export RESTORE_AGE_IDENTITY="$work/identity.txt"
+          age-keygen -o "$RESTORE_AGE_IDENTITY"
+          export BACKUP_AGE_RECIPIENT=$(age-keygen -y "$RESTORE_AGE_IDENTITY")
+          export DATA_KEY=$(node -e "console.log(Buffer.alloc(32,5).toString('base64'))")
+          export RESTORE_DRILL_DATABASE=gnp_restore_ci
+          export CONFIRM_DISPOSABLE_RESTORE=YES
+          bash scripts/backup.sh
+          backup=$(find "$work" -name 'gnp-*.dump.age' -type f -print -quit)
+          BACKUP_MAX_AGE_HOURS=1 bash scripts/verify-backup.sh "$backup"
+          cp "$backup" "$work/tampered.age"
+          cp "$backup.sha256" "$work/tampered.age.sha256"
+          printf tamper >> "$work/tampered.age"
+          if bash scripts/verify-backup.sh "$work/tampered.age"; then echo "Tampered backup accepted"; exit 1; fi
+          bash scripts/restore-drill.sh "$backup"
+          if bash scripts/restore-drill.sh "$backup"; then echo "Existing restore target overwritten"; exit 1; fi
+          if DATA_KEY=$(node -e "console.log(Buffer.alloc(32,6).toString('base64'))") PGDATABASE="$RESTORE_DRILL_DATABASE" node scripts/verify-restore.mjs; then echo "Wrong key accepted"; exit 1; fi
+          psql -X --set ON_ERROR_STOP=on --dbname="$RESTORE_DRILL_DATABASE" -f db/permissions.sql -f db/mail_permissions.sql -f db/monitor_permissions.sql
+          DATABASE_URL="postgres://gnp_runtime:synthetic-runtime-only@localhost:5432/$RESTORE_DRILL_DATABASE" node --input-type=module <<'JS'
+          import pg from 'pg';
+          import {assertReady} from './src/readiness.js';
+          const db=new pg.Client({connectionString:process.env.DATABASE_URL});await db.connect();
+          try {
+            await assertReady(db);
+            let blocked=false;try{await db.query('UPDATE accounts SET balance=balance');}catch(e){blocked=e.code==='42501';}
+            if(!blocked)throw new Error('Restored runtime account mutation privilege');
+          }finally{await db.end();}
+          JS

@@ -1,3 +1,4 @@
+import {sendCsv} from './reporting.js';
 import {pool,one,tx,audit,alert} from './db.js';
 import {auth,permit,hasPermission} from './auth.js';
 import {publishNewsletter} from './news-publisher.js';
@@ -6,7 +7,7 @@ function canAdmin(req){return hasPermission(req,'support.manage');}
 export function communicationRoutes(app){
  app.get('/api/threads',auth,async(req,res)=>{
   const params=canAdmin(req)?[]:[req.session.id];
-  res.json((await pool.query(`SELECT ${params.length?'t.id,t.user_id,t.subject,t.status,t.created_at':'t.*'},u.name AS member_name,p.label AS priority, (SELECT max(created_at) FROM messages WHERE thread_id=t.id) AS last_message FROM threads t JOIN users u ON u.id=t.user_id JOIN support_priorities p ON p.id=t.priority_id ${params.length?'WHERE t.user_id=$1':''} ORDER BY ${params.length?'last_message DESC NULLS LAST':"CASE WHEN t.status='open' THEN 0 ELSE 1 END,t.response_due_at NULLS LAST,last_message DESC"} LIMIT 200`,params)).rows);
+  res.json((await pool.query(`SELECT ${params.length?'t.id,t.user_id,t.subject,t.status,t.created_at':'t.*,(SELECT created_at FROM support_escalations se WHERE se.thread_id=t.id) AS escalated_at'},u.name AS member_name,p.label AS priority, (SELECT max(created_at) FROM messages WHERE thread_id=t.id) AS last_message FROM threads t JOIN users u ON u.id=t.user_id JOIN support_priorities p ON p.id=t.priority_id ${params.length?'WHERE t.user_id=$1':''} ORDER BY ${params.length?'last_message DESC NULLS LAST':"CASE WHEN t.status='open' THEN 0 ELSE 1 END,t.response_due_at NULLS LAST,last_message DESC"} LIMIT 200`,params)).rows);
  });
  app.post('/api/threads',auth,async(req,res)=>{
   if(req.session.role!=='member')throw httpError(403,'Member action only');
@@ -89,5 +90,11 @@ export function communicationRoutes(app){
  });
  app.get('/api/alerts',auth,async(req,res)=>res.json((await pool.query('SELECT * FROM alerts WHERE user_id=$1 ORDER BY created_at DESC LIMIT 200',[req.session.id])).rows));
  app.post('/api/alerts/read',auth,async(req,res)=>{await pool.query('UPDATE alerts SET read_at=now() WHERE user_id=$1 AND read_at IS NULL AND ($2::uuid IS NULL OR id=$2)',[req.session.id,req.body.id?uuid(req.body.id):null]);res.json({ok:true})});
- app.get('/api/admin/audit',permit('audit.read'),async (req,res)=>res.json((await pool.query('SELECT a.id,a.action,a.target_id,a.details,a.created_at,u.name FROM audit_log a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 250')).rows));
+ app.get('/api/admin/audit',permit('audit.read'),async (req,res)=>{
+  const before=req.query.before===undefined?null:req.query.before;
+  if(before!==null&&(typeof before!=='string'||!/^\d{1,19}$/.test(before)||BigInt(before)>9223372036854775807n))throw httpError(400,'Invalid audit cursor');
+  const rows=(await pool.query('SELECT a.id,a.action,a.target_id,a.details,a.created_at,u.name FROM audit_log a LEFT JOIN users u ON u.id=a.actor_id WHERE ($1::bigint IS NULL OR a.id<$1) ORDER BY a.id DESC LIMIT 250',[before])).rows;
+  if(req.query.format==='csv')return sendCsv(res,'audit-activity',['id','action','target','actor','created_utc','details'],rows.map(r=>[r.id,r.action,r.target_id,r.name,r.created_at.toISOString(),JSON.stringify(r.details)]));
+  res.json(rows);
+ });
 }

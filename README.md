@@ -63,3 +63,7 @@ CI provisions PostgreSQL 17 and runs unit/integration tests plus dependency audi
 See [GATEWAY.md](GATEWAY.md) for the contract and [SECURITY.md](SECURITY.md) for the production acceptance checklist.
 
 Phase 3 operations and isolated purchase simulation: see [PHASE3.md](PHASE3.md).
+
+Phase 4 production-readiness controls and deployment templates: [PHASE4.md](PHASE4.md).
+
+Phase 5 financial governance, dual-controlled asset policies, purchase review, internal exception evidence, access reviews and recovery verification: [PHASE5.md](PHASE5.md). All real asset policies are fail-closed until independently approved; the crypto gateway is still deferred.
