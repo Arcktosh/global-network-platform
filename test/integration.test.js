@@ -195,6 +195,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const ac=await tx(c=>accounts(c,m.id,asset.id));
  const moves=await Promise.allSettled([tx(c=>post(c,{asset:asset.id,debit:ac.payment.id,credit:ac.vault.id,amount:'400',kind:'payment_to_vault',reference:tag+'-race-a'})),tx(c=>post(c,{asset:asset.id,debit:ac.payment.id,credit:ac.vault.id,amount:'400',kind:'payment_to_vault',reference:tag+'-race-b'}))]);
  assert.equal(moves.filter(x=>x.status==='fulfilled').length,1);
+ await (await import('./ledger-load.js')).exerciseLedger({tx,post,asset:asset.id,ac,pool:runtimePool});
  const totals=(await admin.call('/admin/finance')).assets.find(a=>a.id===asset.id);assert.equal(totals.net,'0');assert.equal(totals.mismatched_accounts,0);
  await assert.rejects(runtimePool.query('UPDATE accounts SET balance=999 WHERE id=$1',[ac.vault.id]),/permission denied/);
  await assert.rejects(pool.query('DELETE FROM journal WHERE asset_id=$1',[asset.id]),/immutable/);
@@ -284,7 +285,30 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await assert.rejects(monitor.query('SELECT email FROM users'),/permission denied/);
  assert.equal((await monitor.query('SELECT integrity_exceptions FROM governance_health')).rows[0].integrity_exceptions,0);
  await assert.rejects(monitor.query('SELECT * FROM finance_order_reviews'),/permission denied/);
- await assert.rejects(monitor.query('SELECT * FROM journal'),/permission denied/);}
+ await assert.rejects(monitor.query('SELECT * FROM journal'),/permission denied/);
+ const {readHealth}=await import('../src/monitoring.js');
+ const {checkRole,checkRuntime}=await import('../src/deployment-check.js');
+ const {assertReady}=await import('../src/readiness.js');
+ await checkRole(monitor,'gnp_monitor');
+ await assert.rejects(checkRole(pool,'gnp_runtime'));
+ await assert.rejects(monitor.query('SELECT complete_operations_run()'),/permission denied/);
+ await assert.rejects(runtimePool.query('UPDATE monitor_rules SET threshold=2'),/permission denied/);
+ assert((await readHealth(monitor)).alerts.some(x=>x.metric==='operations_stale'));
+ await runtimePool.query('SELECT complete_operations_run()');
+ assert(!(await readHealth(monitor)).alerts.some(x=>x.metric==='operations_stale'));
+ const isolated=await pool.connect();
+ try{
+  await isolated.query('BEGIN');
+  await isolated.query("UPDATE schema_migrations SET checksum='bad' WHERE name='008_operations.sql'");
+  await assert.rejects(assertReady(isolated),/checksum/);
+ }finally{await isolated.query('ROLLBACK');isolated.release();}
+ await tx(async db=>{
+  await db.query("UPDATE settings SET value='true' WHERE key='funds_paused'");
+  assert.equal((await checkRuntime(db,sec.unseal)).key_sample_verified,true);
+  await assert.rejects(checkRuntime(db,()=>{throw Error('wrong key')}),/wrong key/);
+  await db.query("UPDATE settings SET value='false' WHERE key='funds_paused'");
+  await assert.rejects(checkRuntime(db,sec.unseal),/release checks/);
+ });}
  finally{await monitor.end();}
 
  // Locale/branding management, sanitized PNG and private support escalation.

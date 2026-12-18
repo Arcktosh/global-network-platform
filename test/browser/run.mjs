@@ -1,0 +1,50 @@
+// Start after integration tests on the same disposable cluster. Never reuse a database.
+import pg from 'pg';
+import {once} from 'node:events';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+process.chdir(fileURLToPath(new URL('../../',import.meta.url)));
+const owner=new URL(process.env.TEST_DATABASE_URL);
+if(!['localhost','127.0.0.1'].includes(owner.hostname)||owner.search||owner.username!=='test'||process.env.CONFIRM_DISPOSABLE_BROWSER!=='YES')
+ throw Error('Confirm disposable loopback browser cluster with test user');
+const name='gnp_ui_'+randomUUID().replaceAll('-','');
+const admin=new pg.Client({connectionString:owner.href});
+await admin.connect();
+try{await admin.query('CREATE DATABASE '+name);}finally{await admin.end();}
+owner.pathname='/'+name;
+const runtime=new URL(owner);
+runtime.username='gnp_runtime';
+runtime.password='synthetic-runtime-only';
+const key=randomBytes(32).toString('base64');
+const env={PATH:process.env.PATH,NODE_ENV:'production',APP_ORIGIN:'https://test.invalid',TRUST_PROXY:'true',
+ DATA_KEY:key,DATABASE_URL:runtime.href,ENABLE_GATEWAY:'false',ENABLE_PURCHASE_SANDBOX:'false',ALLOW_UNSCANNED_DEMO:'false',GATEWAY_SECRET:''};
+const run=(script,extra={})=>execFileSync(process.execPath,[script],{stdio:'inherit',env:{...env,...extra}});
+run('src/release-db.js',{MIGRATION_DATABASE_URL:owner.href});
+run('src/release-db.js',{MIGRATION_DATABASE_URL:owner.href});
+Object.assign(process.env,env,{NODE_ENV:'development',APP_ORIGIN:'http://127.0.0.1:3100',TRUST_PROXY:'false'});
+const {seal,passwordHash}=await import('../../src/security.js');
+const db=new pg.Client({connectionString:owner.href});
+await db.connect();
+try{
+ const hash=await passwordHash('synthetic-ui-password');
+ for(const [name,byte] of [['member',9],['admin',7],['approver',8]]){
+  const id=randomUUID(),role=name==='member'?'member':'admin';
+  await db.query("INSERT INTO users(id,email,password_hash,name,role,status,mfa_secret,email_verified_at) VALUES($1,$2,$3,$4,$5,'verified',$6,now())",
+   [id,'fixture-'+name+'@example.test',hash,'Test '+name,role,seal(Buffer.alloc(20,byte),'mfa:'+id)]);
+  if(role==='admin')await db.query("INSERT INTO staff_assignments(user_id,role_id) SELECT $1,id FROM staff_roles WHERE code='owner'",[id]);
+ }
+}finally{await db.end();}
+run('src/deployment-check.js');
+run('src/operations-worker.js');
+const monitor=new URL(owner);monitor.username='gnp_monitor';monitor.password='synthetic-monitor-only';
+execFileSync(process.execPath,['src/deployment-check.js','monitor'],{stdio:'inherit',env:{PATH:env.PATH,MONITOR_DATABASE_URL:monitor.href}});
+run('src/monitor.js',{MONITOR_DATABASE_URL:monitor.href});
+run('scripts/recovery-smoke.mjs');
+const {createApp}=await import('../../src/server.js');
+const {pool}=await import('../../src/db.js');
+const server=createApp().listen(3100,'127.0.0.1');
+try{
+ await once(server,'listening');
+ await import('./flows.mjs');
+}finally{server.close();await pool.end();}

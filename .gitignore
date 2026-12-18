@@ -8,3 +8,4 @@ coverage/
 
 # Deployment environment files contain actual credentials.
 deploy/*.env
+deploy/.release.lock

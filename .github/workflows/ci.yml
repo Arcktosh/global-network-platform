@@ -29,3 +29,15 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
+      - name: Browser, release and monitor acceptance
+        timeout-minutes: 4
+        env:
+          CONFIRM_DISPOSABLE_BROWSER: 'YES'
+        run: |
+          npm ci --prefix test/browser --ignore-scripts
+          node test/browser/run.mjs
+      - name: Validate Compose and build restricted image
+        run: |
+          umask 077
+          touch deploy/{web,migrate,operations,monitor,mail}.env
+          bash scripts/release.sh --build-only

@@ -7,7 +7,7 @@ const locale=()=>user?.locale||brandConfig.default_locale||'en-ZA';
 const t=x=>translate(locale(),x);
 const date=x=>x?new Date(x).toLocaleString(locale(),{dateStyle:'medium',timeStyle:'short'}):'—';
 const title=x=>String(x||'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
-const chip=x=>'<span class="chip '+(['verified','approved','clean','completed','settled','published','active'].includes(x)?'good':['denied','failed','suspended','quarantined'].includes(x)?'bad':['pending','queued','demo','draft'].includes(x)?'warn':'info')+'">'+e(title(x))+'</span>';
+const chip=x=>'<span class="chip '+(['verified','approved','clean','completed','settled','published','active'].includes(x)?'good':['critical','denied','failed','suspended','quarantined'].includes(x)?'bad':['warning','pending','queued','demo','draft'].includes(x)?'warn':'info')+'">'+e(title(x))+'</span>';
 const empty=(heading,body='')=>'<div class="empty"><strong>'+e(heading)+'</strong>'+e(body)+'</div>';
 const card=(heading,body,sub='')=>'<section class="card"><div class="card-head"><div><h2>'+e(t(heading))+'</h2>'+(sub?'<p>'+e(sub)+'</p>':'')+'</div></div>'+body+'</section>';
 const header=(heading,desc,action='')=>'<div class="pagehead"><div><h1>'+e(t(heading))+'</h1><p>'+e(desc)+'</p></div>'+action+'</div>';
@@ -237,8 +237,13 @@ async function announcementsPage(){
  return header('Targeted announcements','Send operational in-app alerts to a selected membership group. Newsletter consent is handled separately.')+'<div class="grid">'+card('Publish announcement',form('announcement',input('Title','title','text','','required maxlength="160"')+textArea('Message','body','',2000)+select('Audience','audience_code',option('','Select audience')+d.audiences.map(a=>option(a.code,a.label+' · '+a.recipients+' current members')).join(''))+btn('Send in-app announcement')))+card('Publication history',d.history.length?d.history.map(a=>row(a.title,a.audience_code+' · '+a.recipient_count+' recipients · '+date(a.created_at))).join(''):empty('No announcements'))+'</div>';
 }
 async function operationsPage(){
- const d=await api('/admin/operations');
- return header('Operations','Aggregate operational checks. Ledger checks do not verify external custody.')+'<div class="grid three">'+Object.entries(d).map(([k,v])=>metric(title(k),v,k==='ledger_mismatches'?'Expected zero':'Operational count','◷')).join('')+'</div>';
+ const {active_alerts:alerts,...metrics}=await api('/admin/operations');
+ const issues=alerts.map(a=>row(t(title(a.metric)),t('Threshold')+' '+a.threshold+' · '+t('Observed')+' '+a.count,chip(a.severity))).join('');
+ const stats=Object.entries(metrics).map(([k,v])=>metric(t(title(k)),typeof v==='boolean'?t(v?'Yes':'No'):v,
+  alerts.some(a=>a.metric===k)?t('Needs attention'):t('Latest reading'),'◷')).join('');
+ return header('Operations',t('Internal checks exclude external custody.'))+'<div class="stack">'+
+  (issues?card('Active alerts',issues):'<div class="alertbox good">'+e(t('No active alerts'))+'</div>')+
+  '<div class="grid three">'+stats+'</div></div>';
 }
 async function brandingPage(){
  const d=await api('/branding');
