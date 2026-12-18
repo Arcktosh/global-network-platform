@@ -6,5 +6,5 @@ try{
  const {rows:[status]}=await db.query('SELECT * FROM operations_health');
  console.log(JSON.stringify(status));
  // Historical failed mail and support SLA are informational; alert on backlog, overdue publications and ledger inconsistencies.
- if(status.ledger_mismatches||status.mail_overdue||status.newsletters_overdue)process.exitCode=1;
+ if(status.ledger_mismatches||status.mail_overdue||status.newsletters_overdue||status.support_escalations_pending||status.support_escalations_unrouted)process.exitCode=1;
 }finally{await db.end();}

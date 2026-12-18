@@ -14,15 +14,19 @@
     "test:integration": "node --test test/integration.test.js",
     "mail:worker": "node src/mail-worker.js",
     "news:publish": "node src/news-worker.js",
-    "monitor": "node src/monitor.js"
+    "monitor": "node src/monitor.js",
+    "operations:tick": "node src/operations-worker.js",
+    "load:check": "node scripts/load-check.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/server": "^14.2.1",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",
     "helmet": "^8.1.0",
     "multer": "^2.0.2",
     "nodemailer": "^10.6.7",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "pngjs": "^7.0.0"
   }
 }
