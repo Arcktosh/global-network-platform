@@ -19,7 +19,7 @@ export function commerceRoutes(app,limit){
  });
  app.get('/api/store',auth,memberOnly,async(req,res)=>{
   const q=requiredText(req.query.q||'',80,0);
-  const rows=await pool.query(`SELECT i.id,i.title,i.description,i.price,a.symbol,a.network,a.scale,
+  const rows=await pool.query(`SELECT i.id,i.subscription,i.asset_id,i.title,i.description,i.price,a.symbol,a.network,a.scale,
    v.business_name,u.member_no,v.user_id=$1 mine,b.id connection FROM catalog_items i
    JOIN vendor_profiles v ON v.id=i.vendor_id JOIN users u ON u.id=v.user_id
    JOIN assets a ON a.id=i.asset_id LEFT JOIN beneficiaries b ON b.vendor_id=v.id AND b.sender=$1 AND b.state='confirmed'
@@ -36,8 +36,8 @@ export function commerceRoutes(app,limit){
    const v=await one(db,"SELECT id FROM vendor_profiles WHERE user_id=$1 AND state='approved' FOR SHARE",[user]);
    check(v,'An approved business is required',403);
    check(await one(db,'SELECT id FROM assets WHERE id=$1 AND active',[uuid(b.asset)]),'Asset unavailable');
-   const row=await one(db,'INSERT INTO catalog_items(vendor_id,asset_id,title,description,price) VALUES($1,$2,$3,$4,$5) RETURNING id',
-    [v.id,b.asset,requiredText(b.title,90),requiredText(b.description,500),positiveUnits(b.price)]);
+   const row=await one(db,'INSERT INTO catalog_items(vendor_id,asset_id,title,description,price,subscription) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
+    [v.id,b.asset,requiredText(b.title,90),requiredText(b.description,500),positiveUnits(b.price),b.subscription===true]);
    await audit(db,user,'catalog.published',row.id);
    return row;
   });

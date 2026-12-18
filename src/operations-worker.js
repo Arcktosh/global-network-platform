@@ -1,3 +1,4 @@
+import {deliverPush} from './experience.js';
 import {notifyRenewals} from './management.js';
 import {runPlans} from "./plans.js";
 import {pool,tx} from './db.js';
@@ -9,6 +10,7 @@ try{
  const renewals=await notifyRenewals(),plans=await runPlans(),newsletters=await publishDue(),support=await escalateDue(),reconciliation=await tx(db=>captureReconciliation(db)),assurance=await runAssurance();
  // Clean expired sessions; challenge rows cascade and cannot accumulate after expiry.
  const expired=await pool.query("DELETE FROM sessions WHERE expires_at<=now() OR last_seen_at<=now()-interval '30 minutes'");
+ const pushed=await deliverPush();
  await pool.query('SELECT complete_operations_run()');
- console.log(JSON.stringify({renewals,plans,newsletters,support,reconciliation,assurance,expired_sessions:expired.rowCount}));
+ console.log(JSON.stringify({pushed,renewals,plans,newsletters,support,reconciliation,assurance,expired_sessions:expired.rowCount}));
 }finally{await pool.end();}

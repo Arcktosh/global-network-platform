@@ -27,7 +27,7 @@ export function planning({api,e,card,header,row,chip,input,form,hidden,option,se
    capInput('Savings target','target')+capInput('Single payment limit','max')+capInput('Rolling 24-hour limit','daily')+
    '<p class="notice">Replaces settings for this account and asset. Leave a goal or both limits blank to clear them. Limits include purchases and refunds.</p>'+
    securityFields()+btn('Save controls')));
-  const summary=data.plans.map(x=>detail(x.source_name+' → '+x.destination_name+' · '+x.state,
+  const summary=data.plans.map(x=>detail((x.listing_title?x.listing_title+' · ':'')+x.source_name+' → '+x.destination_name+' · '+x.state,
     row((x.basis_points?x.basis_points/100+'% up to ':'')+amount(x,x.cap),x.cadence+' · Fee '+money(x.authorized_fee,x.scale)+' · '+x.completed+' of '+x.runs+(x.member_no?' · '+x.member_no:''),chip(x.state))+
     (x.posting?'<p>Latest receipt · '+e(x.posting)+'</p>':'')+(x.failure?'<p class="notice">'+e(x.failure)+'</p>':'')+
     (x.state==='active'?'<p>Next payment · '+e(date(x.next_at))+'</p>'+form('plan-cancel',hidden('id',x.id)+btn('Cancel plan','secondary')):''))).join('');

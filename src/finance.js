@@ -21,7 +21,7 @@ export async function memberEligible(db,user){
 export async function runCommand(req,fingerprint,fn,{internal=false,recipient,recipients=[]}={}){
  const {id}=req.session,key=uuid(req.body.key);
  return tx(async db=>{
-  await db.query('SELECT id FROM users WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[recipient?[id,recipient]:[id,...recipients]]);
+  await db.query('SELECT id FROM users WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[recipient?[id,recipient,...recipients]:[id,...recipients]]);
   const prior=await one(db,'SELECT fingerprint,response FROM commands WHERE user_id=$1 AND key=$2',[id,key]);
   if(prior){if(prior.fingerprint!==fingerprint)throw httpError(409,'Idempotency key already used for a different command');return prior.response;}
   await db.query('SELECT pg_advisory_xact_lock_shared(702001)');

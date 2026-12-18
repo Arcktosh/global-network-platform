@@ -1,3 +1,4 @@
+import {subscriptionItem} from "./orders.js";
 import {pool,tx,one,audit,alert} from './db.js';
 import {auth,consumeMfa} from './auth.js';
 import {memberOnly} from './assurance.js';
@@ -8,7 +9,7 @@ import {isPaused,runCommand} from './finance.js';
 import {lockPolicy} from './governance.js';
 import {prepare,execute,resolveAccount,verified} from './internal.js';
 
-const query=`SELECT p.*,d.asset_id,d.balance,coalesce(d.payment_account::text,d.kind) AS source,
+const query=`SELECT p.*,(SELECT title FROM catalog_items WHERE id=p.listing) AS listing_title,d.asset_id,d.balance,coalesce(d.payment_account::text,d.kind) AS source,
  coalesce(c.payment_account::text,c.kind) AS destination,coalesce(s.label,d.kind) AS source_name,
  coalesce(v.business_name,b.label,t.label,c.kind) AS destination_name,b.recipient,u.member_no,
  a.scale,a.symbol,a.network,r.failure,r.posting FROM transfer_plans p
@@ -52,18 +53,21 @@ export function planRoutes(app,limit){
   if(bp!==null&&(payee||!Number.isInteger(bp)||bp<1||bp>10000))throw httpError(400,'Allocate 0.01–100% between your own accounts');
   const recipient=payee?(await one(pool,'SELECT recipient FROM beneficiaries WHERE id=$1 AND sender=$2',[payee,user]))?.recipient:null;
   if(payee&&!recipient)throw httpError(404,'Unknown beneficiary');
-  const fingerprint=hash(JSON.stringify(['plan',asset,from,to,payee,cap,bp,cadence,runs,start]));
+  const listing=b.listing?uuid(b.listing):null;
+  if(listing&&(!payee||cadence!=='monthly'||runs<2))throw httpError(400,'Subscriptions require at least two monthly payments');
+  const fingerprint=hash(JSON.stringify(['plan',asset,from,to,payee,cap,bp,cadence,runs,start,...(listing?[listing]:[])]));
   res.status(201).json(await runCommand(req,fingerprint,async(db,id,key)=>{
    if(await one(db,"SELECT id FROM spend_holds WHERE member_id=$1 AND released_at IS NULL AND (mode='frozen' OR $2::boolean)",[id,!!payee]))throw httpError(409,'Spending restricted');
    const route=await prepare(db,{id,asset,from,to,payee,recipient});
+   if(listing)await subscriptionItem(db,listing,payee,asset,cap);
    const policy=await lockPolicy(db,asset);
    const fee=payee?(b.fee??'0'):'0';
    if(payee&&policy?.transfer_fee!==fee)throw httpError(409,'Review the current payment fee');
    if(!policy?.enabled||BigInt(cap)+BigInt(fee)>BigInt(policy.transfer_max))throw httpError(409,'Check the asset policy and maximum transfer');
    if(payee&&!await one(db,"SELECT id FROM beneficiaries WHERE id=$1 AND changed_at+$2::int*interval '1 hour'<=$3",[payee,policy.cooling_hours,start]))throw httpError(409,'Choose a date after the beneficiary waiting period');
    if((await one(db,"SELECT count(*)::int n FROM transfer_plans WHERE owner_id=$1 AND state='active'",[id])).n>=50)throw httpError(409,'Cancel a plan before adding another');
-   await db.query(`INSERT INTO transfer_plans(id,owner_id,source_id,destination_id,beneficiary_id,cap,basis_points,cadence,starts_at,next_at,runs,authorized_fee)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11)`,[key,id,route.debit,route.credit,payee,cap,bp,cadence,start,runs,fee]);
+   await db.query(`INSERT INTO transfer_plans(id,owner_id,source_id,destination_id,beneficiary_id,cap,basis_points,cadence,starts_at,next_at,runs,authorized_fee,listing)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$12)`,[key,id,route.debit,route.credit,payee,cap,bp,cadence,start,runs,fee,listing]);
    await audit(db,id,'plan.authorized',key);
    await alert(db,id,'Payment plan authorized','Review or cancel in Payment plans.','funds');
    return {id:key};
@@ -98,7 +102,10 @@ async function runDue(db,hint){
   if(route.debit!==p.source_id||route.credit!==p.destination_id)throw httpError(409,'Account changed');
   const amount=allocation(p.balance,p.basis_points,p.cap);
   if(amount==='0')throw httpError(409,'Allocation is below one atomic unit');
+  const item=p.listing?await subscriptionItem(db,p.listing,p.beneficiary_id,p.asset_id,amount):null;
   const result=await execute(db,route,amount,'plan:'+p.id+':'+p.completed,p.authorized_fee);
+  if(item)await db.query(`INSERT INTO vendor_invoices(id,vendor_id,payer_id,beneficiary_id,asset_id,amount,description,expires_at,item_id,quantity,posting,subscription_plan)
+   VALUES(gen_random_uuid(),$1,$2,$3,$4,$5,$6,now()+interval '1 day',$7,1,$8,$9)`,[item.vendor_id,id,p.beneficiary_id,p.asset_id,amount,item.title,item.id,result.id,p.id]);
   await db.query('INSERT INTO plan_results(plan_id,due_at,posting) VALUES($1,$2,$3)',[p.id,p.next_at,result.id]);
   // Monthly payments are always anchored to the original UTC day, even after February.
   await db.query(`UPDATE transfer_plans SET completed=completed+1,

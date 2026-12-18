@@ -215,6 +215,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await other.call('/account/password-reset/request','POST',{email},202);
  const reset=await tokenFor(email,'password_reset'),newPassword='replacement-integration-password';
  await other.call('/account/password-reset','POST',{token:reset,password:newPassword});
+ assert.equal((await one(pool,'SELECT count(*)::int n FROM push_devices WHERE member_id=$1',[m.id])).n,0);
  assert.equal((await one(pool,"SELECT count(*)::int n FROM transfer_plans WHERE owner_id=$1 AND state='cancelled' AND cadence='daily'",[m.id])).n,1);
  await other.call('/account/password-reset','POST',{token:reset,password:newPassword},400);
  await member.call('/finance','GET',undefined,401);
@@ -242,8 +243,8 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const draft=await admin.call('/admin/news','POST',{title:'Fixture update',body:'Synthetic newsletter'});
  await admin.call('/admin/news/'+draft.id+'/publish','POST',{});
  assert(await one(pool,'SELECT 1 FROM mail_outbox WHERE user_id=$1 AND newsletter_id=$2',[m.id,draft.id]));
- const sent=[];let loops=0;
- while(await processOne({sendMail:async mail=>sent.push(mail)},'synthetic@example.test')&&++loops<100){}
+ const sent=[];let loops=0;const queued=await one(pool,'SELECT count(*)::int n FROM mail_outbox');
+ while(await processOne({sendMail:async mail=>sent.push(mail)},'synthetic@example.test')){assert(++loops<=queued.n,'Mail worker must finish the queued fixture');}
  assert(sent.some(x=>x.subject.includes('Fixture update')));
  assert(!await one(pool,"SELECT id FROM mail_outbox WHERE status IN ('sent','cancelled') AND payload IS NOT NULL"));
  await other.call('/account/sessions/revoke','POST',{id:before[0].id});
