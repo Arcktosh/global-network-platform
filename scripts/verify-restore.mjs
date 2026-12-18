@@ -27,6 +27,12 @@ try{
  for(const m of migrations)if(prior.get(m)!==sha(await readFile(new URL('../db/'+m,import.meta.url))))throw Error('Restored migration checksum mismatch');
  const {rows:[health]}=await db.query('SELECT * FROM governance_health');
  if(health.integrity_exceptions!==0)throw Error('Restored internal financial integrity checks failed');
+ const invalidFreeze=await db.query(`SELECT f.id FROM member_freezes f WHERE
+   (f.released_at IS NOT NULL) IS DISTINCT FROM EXISTS(SELECT FROM release_requests r WHERE r.freeze_id=f.id
+    AND r.decision='approved' AND r.decided_at=f.released_at AND r.reviewer<>f.member_id)
+   OR (f.released_at IS NULL AND EXISTS(SELECT FROM transfer_plans p WHERE p.owner_id=f.member_id AND p.state='active'))
+   LIMIT 1`);
+ if(invalidFreeze.rowCount)throw Error('Restored freeze or release evidence inconsistent');
  const documents=await inspect('SELECT id,encrypted_data,sha256,byte_size FROM uploads WHERE payload_purged_at IS NULL AND ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 5',r=>{
   const data=decrypt(r.encrypted_data,'upload:'+r.id);
   try{if(data.length!==r.byte_size||sha(data)!==r.sha256)throw Error('Restored document integrity check failed');}finally{data.fill(0);}

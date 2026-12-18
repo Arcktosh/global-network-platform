@@ -51,3 +51,9 @@ Phase 6 adds dated compliance approvals with fail-closed expiration, versioned d
 | Operations | Daily internal reconciliation snapshots and CSV exports supplement existing findings, alerting and recovery drills. Deployment checks reject write access to protected records and plan terms. | Test load, peak queue age, alert routing, restore objectives, network isolation, switchover and protected audit export with production-scale data. Daily reports cannot prove external custody. |
 
 The supplied release checks require the financial pause, disabled internal transfers, disabled gateway, restricted logins and matching migrations. Preserve those defaults. Reassess the deployment model separately before enabling any real-money path.
+
+## Phase 12 member spending protection
+
+A member freeze serializes with outgoing commands and plan execution on the owner row. A journal trigger rejects debits from the member’s spendable accounts. The runtime cannot update the release timestamp directly. A database trigger validates the live request and staff role, and prevents rewriting a decision. Financial commands recheck session presence after waiting for the user lock. See [PHASE12.md](PHASE12.md) for the exact scope, session effects and review steps.
+
+Before real use, approve an independent identity verification and escalation procedure, monitor the review queue, and validate notification delivery. The database role is shared by the application. It cannot independently establish which human authenticated or whether staff completed an external identity check. Separate the financial writer and protect independent audit records. Apply the same operational precautions during recovery, particularly for freezes initiated after a backup.

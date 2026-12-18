@@ -90,7 +90,7 @@ export async function memberServices({admin,approver,adminMfa,approverMfa,member
  assert.equal(report.find(r=>r.activity==='vendor_payment').total,'32');
  assert((await admin.call('/admin/member-report')).some(r=>r.category==='Vendors'));
  await payee.call('/admin/member-report','GET',undefined,403);
- // A recurring beneficiary payment executes once under a race. Password recovery revokes the remaining mandate.
+ // A recurring beneficiary payment executes once under a race. The subsequent member freeze stops the remaining mandate.
  const scheduled=await member.call('/plans','POST',{asset:asset.id,from:'payment',to:'payment',beneficiary:personal.id,cap:'1',cadence:'daily',runs:3,
   start:new Date(Date.now()+3600000).toISOString(),key:randomUUID(),...await fresh(m)},201);
  await pool.query("UPDATE transfer_plans SET starts_at=now()-interval '1 hour',next_at=now()-interval '1 hour' WHERE id=$1",[scheduled.id]);
