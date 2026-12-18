@@ -19,7 +19,7 @@ test('CSV export neutralizes spreadsheet formulas while preserving exact atomic 
 });
 
 test('supported regional dictionaries translate primary navigation and retain English fallback',async()=>{
- const {translate}=await import('../public/locales.js');
+ const {translate}=await import('../client/locales.js');
  assert.equal(translate('fr-FR','Privacy requests'),'Demandes de confidentialité');
  assert.equal(translate('pt-PT','Security incidents'),'Incidentes de segurança');
  assert.equal(translate('af-ZA','Assurance policy'),'Versekeringsbeleid');
@@ -28,8 +28,8 @@ test('supported regional dictionaries translate primary navigation and retain En
 
 test('all fixed form labels, actions, headings and empty-state titles have regional entries',async()=>{
  const {readFile}=await import('node:fs/promises');
- const {hasTranslation}=await import('../public/locales.js');
- const code=(await Promise.all(['app.ts','services.ts','planning.ts','business.ts','plus.ts','protection.ts'].map(file=>readFile(new URL('../../public/'+file,import.meta.url),'utf8')))).join('\n');
+ const {hasTranslation}=await import('../client/locales.js');
+ const code=(await Promise.all(['app.ts','services.ts','planning.ts','business.ts','plus.ts','protection.ts'].map(file=>readFile(new URL('../../client/'+file,import.meta.url),'utf8')))).join('\n');
  const labels=new Set(Array.from(code.matchAll(/\b(?:header|btn|select|input|textArea|checkbox|card|metric|empty)\('([^']+)'/g),match=>match[1]));
  assert(labels.size>300);
  for(const locale of ['af-ZA','pt-PT','fr-FR'])

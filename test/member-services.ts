@@ -1,4 +1,4 @@
-import type {ApiRecord} from '../public/contracts.js';
+import type {ApiRecord} from '../client/contracts.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 export async function memberServices({admin,approver,adminMfa,approverMfa,member,m,payee,password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool,base}:Pick<import('./fixtures.js').Fixtures,'admin'|'approver'|'adminMfa'|'approverMfa'|'member'|'m'|'payee'|'password'|'asset'|'requirements'|'assessment'|'fresh'|'tokenFor'|'pool'|'runtimePool'|'base'>){

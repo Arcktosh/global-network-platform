@@ -61,7 +61,7 @@ export function createApp(){
  operationsRoutes(app);
  app.get('/healthz',async(req,res)=>{await pool.query('SELECT 1');res.json({ok:true})});
  app.get('/readyz',async(req,res)=>{try{await assertReady(pool);res.json({ready:true});}catch{res.status(503).json({ready:false});}});
- app.use(express.static(fileURLToPath(new URL('../public/',import.meta.url)),{index:'index.html',maxAge:0}));
+ app.use(express.static(fileURLToPath(new URL('../client/',import.meta.url)),{index:'index.html',maxAge:0}));
  app.use((req,res)=>res.status(404).json({error:'Not found'}));
  app.use((err:Error & {status?:number;code?:string},req:import('express').Request,res:import('express').Response,next:import('express').NextFunction)=>{
   if(res.headersSent)return next(err);
@@ -75,7 +75,11 @@ export function createApp(){
  });
  return app;
 }
-if(process.argv[1]===fileURLToPath(import.meta.url)){
+// Hosted Express imports a handler. The standalone process owns its listener.
+const hosted = process.env.VERCEL === '1';
+if (hosted) await assertReady(pool);
+export default hosted ? createApp() : undefined;
+if(!hosted && process.argv[1]===fileURLToPath(import.meta.url)){
  await assertReady(pool);
  const server=createApp().listen(config.port,()=>console.log('Global Network Platform listening on '+config.port));
  server.requestTimeout=30000;

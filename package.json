@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
-    "build": "node --experimental-strip-types scripts/build.ts",
+    "build": "node scripts/build.ts",
     "pretest": "npm run build",
     "pretest:integration": "npm run build",
     "start": "node dist/src/server.js",

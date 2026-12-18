@@ -16,5 +16,5 @@ for (const file of await readdir('db')) {
   if (file.endsWith('.sql')) await copyFile('db/'+file, 'dist/db/'+file);
 }
 for (const file of ['index.html', 'styles.css']) {
-  await copyFile('public/'+file, 'dist/public/'+file);
+  await copyFile('client/'+file, 'dist/client/'+file);
 }
