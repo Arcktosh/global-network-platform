@@ -26,12 +26,14 @@ export function pushDetails(sub){
 export async function deliverPush(send=fetch){
  if(!pushKey())return 0;
  // A short lease lets the worker recover without holding a transaction across network I/O.
- const jobs=await pool.query(`WITH due AS (SELECT p.id FROM push_devices p JOIN users u ON u.id=p.member_id
-  WHERE p.available_at<=now() AND u.status<>'suspended' AND EXISTS(
-    SELECT FROM alerts WHERE user_id=p.member_id AND read_at IS NULL AND created_at>coalesce(p.last_sent,p.created_at))
+ // Keep the last selected alert's microseconds intact across the driver boundary.
+ const jobs=await pool.query(`WITH due AS (SELECT p.id,a.cutoff FROM push_devices p JOIN users u ON u.id=p.member_id
+  CROSS JOIN LATERAL (SELECT created_at::text cutoff FROM alerts WHERE user_id=p.member_id
+   AND read_at IS NULL AND created_at>coalesce(p.last_sent,p.created_at) ORDER BY created_at DESC LIMIT 1) a
+  WHERE p.available_at<=now() AND u.status<>'suspended'
   ORDER BY p.available_at LIMIT 20 FOR UPDATE OF p SKIP LOCKED)
   UPDATE push_devices p SET available_at=now()+interval '5 minutes' FROM due WHERE p.id=due.id
-  RETURNING p.id,p.data,now() cutoff`);
+  RETURNING p.id,p.data,due.cutoff`);
  for(const job of jobs.rows){
   let status=0;
   try{

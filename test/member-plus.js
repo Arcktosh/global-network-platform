@@ -78,10 +78,20 @@ export async function share({admin,approver,adminMfa,approverMfa,member,m,payee,
  await member.call('/push','POST',{subscription:{...subscription,endpoint:'https://unlisted.example.test'}},400);
  const device=await member.call('/push','POST',{subscription});
  await payee.call('/push/'+device.id+'/remove','POST',{},404);
- await pool.query("INSERT INTO alerts(user_id,title,body,kind) VALUES($1,'Test','Sensitive','funds')",[m.id]);
+ // Force two alerts in one millisecond, while a third arrives during dispatch.
+ await pool.query(`INSERT INTO alerts(user_id,title,body,kind,created_at)
+   SELECT member_id,'Test','Sensitive','funds',date_trunc('milliseconds',created_at)+interval '1 millisecond'+n*interval '1 microsecond'
+   FROM push_devices CROSS JOIN generate_series(1,2) n WHERE id=$1`,[device.id]);
  let sent=0;
- await deliverPush(async(url,options)=>{if(url===subscription.endpoint&&options.redirect==='error'&&!options.body.includes('Sensitive'))sent++;return {status:201};});
+ await deliverPush(async(url,options)=>{
+  if(url===subscription.endpoint&&options.redirect==='error'&&!options.body.includes('Sensitive'))sent++;
+  await pool.query(`INSERT INTO alerts(user_id,title,body,kind,created_at) SELECT member_id,'Update','Sensitive','funds',
+   date_trunc('milliseconds',created_at)+interval '1003 microseconds' FROM push_devices WHERE id=$1`,[device.id]);
+  return {status:201};
+ });
  assert.equal(sent,1);
+ assert.equal(await deliverPush(async()=>({status:201})),1);
+ assert.equal((await pool.query("SELECT extract(microseconds from last_sent)::int % 1000 AS fraction FROM push_devices WHERE id=$1",[device.id])).rows[0].fraction,3);
  assert.equal(await deliverPush(()=>{throw Error('Duplicate notification');}),0);
  for(const k of ['PUSH_PUBLIC_KEY','PUSH_PRIVATE_KEY','PUSH_CONTACT','PUSH_ORIGINS'])delete process.env[k];
 }
