@@ -49,3 +49,5 @@ Members manage email preferences for operational notifications separately from n
 Test with a disposable PostgreSQL database and synthetic provider/scanner/transport. Integration tests cover one-time tokens and reset revocation, recovery-only session, expired/consumed links, separate staff approval and permission checks, changed compliance evidence and checks, mail privacy/queue dispatch, and the existing funds ledger regressions. No actual network screening, email service or custody provider has been certified.
 
 Migration 004, synthetic commerce, support SLA, scheduled publication, statements, monitoring and backup runbooks: see [PHASE3.md](PHASE3.md).
+
+For WebAuthn, branding, regional preferences, escalation scheduler, readiness probe and Docker deployment templates, see [PHASE4.md](PHASE4.md).

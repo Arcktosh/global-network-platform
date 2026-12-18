@@ -6,7 +6,7 @@ function canAdmin(req){return hasPermission(req,'support.manage');}
 export function communicationRoutes(app){
  app.get('/api/threads',auth,async(req,res)=>{
   const params=canAdmin(req)?[]:[req.session.id];
-  res.json((await pool.query(`SELECT ${params.length?'t.id,t.user_id,t.subject,t.status,t.created_at':'t.*'},u.name AS member_name,p.label AS priority, (SELECT max(created_at) FROM messages WHERE thread_id=t.id) AS last_message FROM threads t JOIN users u ON u.id=t.user_id JOIN support_priorities p ON p.id=t.priority_id ${params.length?'WHERE t.user_id=$1':''} ORDER BY ${params.length?'last_message DESC NULLS LAST':"CASE WHEN t.status='open' THEN 0 ELSE 1 END,t.response_due_at NULLS LAST,last_message DESC"} LIMIT 200`,params)).rows);
+  res.json((await pool.query(`SELECT ${params.length?'t.id,t.user_id,t.subject,t.status,t.created_at':'t.*,(SELECT created_at FROM support_escalations se WHERE se.thread_id=t.id) AS escalated_at'},u.name AS member_name,p.label AS priority, (SELECT max(created_at) FROM messages WHERE thread_id=t.id) AS last_message FROM threads t JOIN users u ON u.id=t.user_id JOIN support_priorities p ON p.id=t.priority_id ${params.length?'WHERE t.user_id=$1':''} ORDER BY ${params.length?'last_message DESC NULLS LAST':"CASE WHEN t.status='open' THEN 0 ELSE 1 END,t.response_due_at NULLS LAST,last_message DESC"} LIMIT 200`,params)).rows);
  });
  app.post('/api/threads',auth,async(req,res)=>{
   if(req.session.role!=='member')throw httpError(403,'Member action only');

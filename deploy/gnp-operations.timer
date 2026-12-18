@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Global Network Platform operations every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+Persistent=true
+Unit=gnp-operations.service
+
+[Install]
+WantedBy=timers.target

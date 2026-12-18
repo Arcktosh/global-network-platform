@@ -1,0 +1,57 @@
+# External PostgreSQL, ClamAV and TLS reverse proxy; see PHASE4.md.
+# Separate protected env files are provisioned on the host, never committed.
+x-app: &service
+  image: gnp-platform:local
+  build: .
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,noexec,nosuid,nodev
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  environment:
+    NODE_ENV: production
+    ENABLE_GATEWAY: "false"
+    ENABLE_PURCHASE_SANDBOX: "false"
+    ALLOW_UNSCANNED_DEMO: "false"
+    PORT: "3000"
+services:
+  web:
+    <<: *service
+    env_file: deploy/web.env
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+    stop_grace_period: 40s
+  migrate:
+    <<: *service
+    profiles: ["jobs"]
+    env_file: deploy/migrate.env
+    command: ["node","src/migrate.js"]
+    healthcheck:
+      disable: true
+  operations:
+    <<: *service
+    profiles: ["jobs"]
+    env_file: deploy/operations.env
+    command: ["node","src/operations-worker.js"]
+    healthcheck:
+      disable: true
+  monitor:
+    <<: *service
+    profiles: ["jobs"]
+    env_file: deploy/monitor.env
+    command: ["node","src/monitor.js"]
+    healthcheck:
+      disable: true
+  mail:
+    <<: *service
+    profiles: ["mail"]
+    env_file: deploy/mail.env
+    command: ["node","src/mail-worker.js"]
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+    stop_grace_period: 40s

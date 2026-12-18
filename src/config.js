@@ -7,9 +7,10 @@ if (sandbox && (prod || gateway)) throw new Error('Purchase sandbox is restricte
 const key = Buffer.from(process.env.DATA_KEY || '', 'base64');
 const secret = Buffer.from(process.env.GATEWAY_SECRET || '', 'base64');
 const origin = new URL(process.env.APP_ORIGIN || 'http://localhost:3000');
+const passkeys = origin.protocol==='https:' || (origin.protocol==='http:'&&origin.hostname==='localhost');
 if (key.length !== 32) throw new Error('DATA_KEY must be 32 random bytes encoded in base64');
 if (prod && origin.protocol !== 'https:') throw new Error('HTTPS origin required in production');
 if (gateway && (!prod || secret.length < 32 || demo)) throw new Error('Gateway requires production mode, HTTPS and a separate 32+ byte secret');
 if (prod && demo) throw new Error('Demo scanning cannot run in production');
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL required');
-export const config = { prod, demo, gateway, sandbox, key, secret, origin: origin.origin, port: Number(process.env.PORT || 3000), trustProxy: process.env.TRUST_PROXY === 'true', database: process.env.DATABASE_URL, clamdHost: process.env.CLAMD_HOST || '127.0.0.1', clamdPort: Number(process.env.CLAMD_PORT || 3310) };
+export const config = { prod, demo, gateway, sandbox, passkeys, rpID:origin.hostname, key, secret, origin: origin.origin, port: Number(process.env.PORT || 3000), trustProxy: process.env.TRUST_PROXY === 'true', database: process.env.DATABASE_URL, clamdHost: process.env.CLAMD_HOST || '127.0.0.1', clamdPort: Number(process.env.CLAMD_PORT || 3310) };
