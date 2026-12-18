@@ -16,5 +16,5 @@ export interface Fixtures {
  base:string;password:string;number:string;
  asset:ApiRecord;pocket:ApiRecord;personal:ApiRecord;request:ApiRecord;
  requirements:ApiRecord[];assessment:ApiRecord;
- ac:Awaited<ReturnType<typeof import('../src/finance.js').accounts>>;
+ ac:Awaited<ReturnType<typeof import('../src/services/finance.js').accounts>>;
 }

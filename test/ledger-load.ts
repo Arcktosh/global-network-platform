@@ -1,7 +1,7 @@
 // Called only inside the existing disposable integration fixture after its deposit and purchase.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-export async function exerciseLedger({tx,post,asset,ac,pool}:{tx:typeof import('../src/db.js').tx;post:typeof import('../src/finance.js').post;asset:string;ac:import('./fixtures.js').Fixtures['ac'];pool:import('pg').Pool}){
+export async function exerciseLedger({tx,post,asset,ac,pool}:{tx:typeof import('../src/db.js').tx;post:typeof import('../src/services/finance.js').post;asset:string;ac:import('./fixtures.js').Fixtures['ac'];pool:import('pg').Pool}){
  const prefix=randomUUID(),samples:number[]=[];
  const balances=async()=>Object.fromEntries((await pool.query(
   'SELECT kind,balance::text FROM accounts WHERE id=ANY($1::uuid[])',[[ac.payment.id,ac.vault.id]])).rows.map(r=>[r.kind,r.balance]));
