@@ -26,7 +26,7 @@ export function csrf(req,res,next){
  if(req.session&&(!req.headers['x-csrf-token']||!equal(req.headers['x-csrf-token'],req.session.csrf)))throw httpError(403,'Invalid request token');
  next();
 }
-export function publicSession(s){if(!s||s.status==='suspended'||(s.role==='admin'&&!s.staff_active))return null;const {token_hash,...safe}=s;return safe;}
+export function publicSession(s){if(!s||s.status==='suspended'||(s.role==='admin'&&!s.staff_active))return null;const {token_hash,...safe}=s;return {...safe,sandbox_enabled:config.sandbox};}
 async function sessionFor(db,req,user,mfaVerified=false,previous,recovery=false){
  if(previous)await db.query('DELETE FROM sessions WHERE token_hash=$1',[previous]);
  const token=randomToken(),csrf=randomToken();

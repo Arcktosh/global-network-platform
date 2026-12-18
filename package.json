@@ -12,7 +12,9 @@
     "admin:create": "node src/admin-create.js",
     "test": "node --test test/*.test.js",
     "test:integration": "node --test test/integration.test.js",
-    "mail:worker": "node src/mail-worker.js"
+    "mail:worker": "node src/mail-worker.js",
+    "news:publish": "node src/news-worker.js",
+    "monitor": "node src/monitor.js"
   },
   "dependencies": {
     "dotenv": "^17.2.3",

@@ -61,3 +61,5 @@ TEST_DATABASE_URL=postgres://user:password@localhost:5432/gnp_test npm test
 CI provisions PostgreSQL 17 and runs unit/integration tests plus dependency audit. The integration uses an intentionally synthetic ClamAV response and signed synthetic provider events; it does not validate a real chain, custody provider, actual malware detection or regulatory requirements.
 
 See [GATEWAY.md](GATEWAY.md) for the contract and [SECURITY.md](SECURITY.md) for the production acceptance checklist.
+
+Phase 3 operations and isolated purchase simulation: see [PHASE3.md](PHASE3.md).

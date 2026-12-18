@@ -27,3 +27,5 @@
 7. Run CI against supported PostgreSQL, penetration testing, concurrency/failover/retry and recovery exercises, end-to-end browser acceptance, gateway sandbox settlement and independent security audit. This repository is an engineering starting point, not certified custody infrastructure.
 
 Report suspected vulnerabilities privately to the repository maintainer; do not publish secrets or personal data in issues.
+
+Phase 3 adds an isolated non-production purchase sandbox; it is mutually exclusive with production/gateway mode. It is not a real-funds control or external custody system. See [PHASE3.md](PHASE3.md) for required deployment validation.
