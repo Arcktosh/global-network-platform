@@ -10,12 +10,13 @@ async function lockMember(db,id){
 export function complianceRoutes(app){
  app.get('/api/compliance/status',auth,async(req,res)=>{
   if(req.session.role!=='member')throw httpError(403,'Member action only');
-  const c=await one(pool,'SELECT status,created_at,submitted_at,decided_at FROM compliance_cases WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1',[req.session.id]);
-  res.json({case:c||null,email_verified:req.session.email_verified,documents_ready:await verifiedRequirements(pool,req.session.id),membership:req.session.status,compliance_ready:(await one(pool,'SELECT member_compliance_ready($1) AS ready',[req.session.id])).ready});
+  const c=await one(pool,'SELECT status,created_at,submitted_at,decided_at,compliance_deadline(review_valid_until,decided_at) AS review_valid_until FROM compliance_cases WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1',[req.session.id]);
+  const schedule=await one(pool,'SELECT deadline,stage FROM member_review_schedule WHERE user_id=$1',[req.session.id]);
+  res.json({schedule,case:c||null,email_verified:req.session.email_verified,documents_ready:await verifiedRequirements(pool,req.session.id),membership:req.session.status,compliance_ready:(await one(pool,'SELECT member_compliance_ready($1) AS ready',[req.session.id])).ready});
  });
  app.get('/api/admin/compliance',reviewerAccess,async(req,res)=>{
-  const members=(await pool.query(`SELECT u.id,u.name,u.email,u.status,u.country,(email_verified_at IS NOT NULL) AS email_verified,c.id AS case_id,c.status AS case_status,c.recommendation,c.reviewer_id,c.approver_id,c.risk_label,c.created_at AS case_created_at
-   FROM users u LEFT JOIN LATERAL (SELECT * FROM compliance_cases WHERE user_id=u.id ORDER BY created_at DESC LIMIT 1) c ON true WHERE u.role='member' ORDER BY (c.status='submitted') DESC NULLS LAST,u.created_at DESC LIMIT 500`)).rows;
+  const members=(await pool.query(`SELECT u.id,u.name,u.email,u.status,u.country,(email_verified_at IS NOT NULL) AS email_verified,c.id AS case_id,c.status AS case_status,c.recommendation,c.reviewer_id,c.approver_id,c.risk_label,c.created_at AS case_created_at,s.deadline,s.stage AS review_stage
+   FROM users u LEFT JOIN member_review_schedule s ON s.user_id=u.id LEFT JOIN LATERAL (SELECT * FROM compliance_cases WHERE user_id=u.id ORDER BY created_at DESC LIMIT 1) c ON true WHERE u.role='member' ORDER BY (c.status='submitted') DESC NULLS LAST,u.created_at DESC LIMIT 500`)).rows;
   const checks=(await pool.query('SELECT * FROM compliance_checks WHERE active ORDER BY sort_order,label')).rows,risks=(await pool.query('SELECT * FROM compliance_risk_levels WHERE active ORDER BY label')).rows;
   res.json({members,checks,risks});
  });
@@ -23,7 +24,8 @@ export function complianceRoutes(app){
   const userId=uuid(req.params.id),u=await one(pool,"SELECT id,name,email,status,country,(email_verified_at IS NOT NULL) AS email_verified FROM users WHERE id=$1 AND role='member'",[userId]);if(!u)throw httpError(404,'Member not found');
   const cases=(await pool.query('SELECT * FROM compliance_cases WHERE user_id=$1 ORDER BY created_at DESC LIMIT 30',[userId])).rows;
   const result=(await pool.query('SELECT r.* FROM compliance_results r JOIN compliance_cases c ON c.id=r.case_id WHERE c.user_id=$1 ORDER BY c.created_at DESC,r.label_snapshot',[userId])).rows;
-  res.json({member:u,cases,results:result,documents_ready:await verifiedRequirements(pool,userId)});
+  const schedule=await one(pool,'SELECT deadline,stage FROM member_review_schedule WHERE user_id=$1',[userId]);
+  res.json({member:u,schedule,cases,results:result,documents_ready:await verifiedRequirements(pool,userId)});
  });
  app.post('/api/admin/compliance/:id/submit',permit('compliance.review'),async(req,res)=>{
   const userId=uuid(req.params.id),riskId=uuid(req.body.risk_id),recommendation=req.body.recommendation,note=requiredText(req.body.note,2000);
@@ -51,7 +53,7 @@ export function complianceRoutes(app){
   if(!decisions.includes(decision))throw httpError(400,'Invalid decision');
   await tx(async db=>{
    const hint=await one(db,'SELECT user_id FROM compliance_cases WHERE id=$1',[id]);if(!hint)throw httpError(404,'Review not found');
-   const u=await lockMember(db,hint.user_id),c=await one(db,'SELECT * FROM compliance_cases WHERE id=$1 FOR UPDATE',[id]);
+   const u=await lockMember(db,hint.user_id);await db.query('SELECT pg_advisory_xact_lock_shared(702001)');const c=await one(db,'SELECT * FROM compliance_cases WHERE id=$1 FOR UPDATE',[id]);
    if(c.status!=='submitted')throw httpError(409,'Review already decided');
    if(c.reviewer_id===req.session.id)throw httpError(403,'A different reviewer must decide this case');
    if(decision==='approve'){

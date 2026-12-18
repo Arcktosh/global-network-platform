@@ -27,17 +27,32 @@ try{
  for(const m of migrations)if(prior.get(m)!==sha(await readFile(new URL('../db/'+m,import.meta.url))))throw Error('Restored migration checksum mismatch');
  const {rows:[health]}=await db.query('SELECT * FROM governance_health');
  if(health.integrity_exceptions!==0)throw Error('Restored internal financial integrity checks failed');
- const documents=await inspect('SELECT id,encrypted_data,sha256,byte_size FROM uploads WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 5',r=>{
+ const documents=await inspect('SELECT id,encrypted_data,sha256,byte_size FROM uploads WHERE payload_purged_at IS NULL AND ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 5',r=>{
   const data=decrypt(r.encrypted_data,'upload:'+r.id);
   try{if(data.length!==r.byte_size||sha(data)!==r.sha256)throw Error('Restored document integrity check failed');}finally{data.fill(0);}
  });
+ const {rows:[purged]}=await db.query("SELECT count(*)::int n FROM uploads u JOIN tickets t ON t.upload_id=u.id WHERE u.payload_purged_at IS NOT NULL AND (u.encrypted_data IS NOT NULL OR t.status<>'denied')");
+ if(purged.n!==0)throw Error('Invalid purged document metadata');
  const authenticators=await inspect('SELECT id,mfa_secret,mfa_pending FROM users WHERE (mfa_secret IS NOT NULL OR mfa_pending IS NOT NULL) AND ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 100',r=>{
   for(const encrypted of [r.mfa_secret,r.mfa_pending])if(encrypted){const data=decrypt(encrypted,'mfa:'+r.id);try{if(data.length!==20)throw Error('Restored authenticator format invalid');}finally{data.fill(0);}}
  });
  const mail=await inspect('SELECT id,payload FROM mail_outbox WHERE payload IS NOT NULL AND ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 100',r=>{
   const data=decrypt(r.payload,'mail:'+r.id);try{const m=JSON.parse(data.toString('utf8'));if(typeof m.subject!=='string'||typeof m.body!=='string')throw Error('Restored mail format invalid');}finally{data.fill(0);}
  });
+ const encryptedCases=[
+  ['privacy_requests','id',[['description','privacy-request:']]],
+  ['privacy_decisions','id',[['response','privacy-response:'],['decision_note','privacy-decision:']]],
+  ['privacy_holds','id',[['reason','privacy-hold:'],['release_note','privacy-hold-release:']]],
+  ['document_purge_requests','id',[['reason','privacy-purge:'],['note','privacy-purge-decision:']]],
+  ['security_incidents','id',[['summary','security-incident:']]],
+  ['incident_events','event_key',[['note','incident-event:']]]
+ ];
+ let protectedCases=0;
+ for(const [table,pk,fields] of encryptedCases)protectedCases+=await inspect(
+  'SELECT '+pk+' AS id,'+fields.map(f=>f[0]).join(',')+' FROM '+table+' WHERE ($1::uuid IS NULL OR '+pk+'>$1) ORDER BY '+pk+' LIMIT 100',row=>{
+   for(const [field,prefix] of fields)if(row[field]!==null){const data=decrypt(row[field],prefix+row.id);try{if(!new TextDecoder('utf-8',{fatal:true}).decode(data).length)throw Error('Empty protected case text');}finally{data.fill(0);}}
+  });
  await db.query('ROLLBACK');
- console.log(JSON.stringify({migration_checksums:migrations.length,integrity_exceptions:health.integrity_exceptions,authenticated_documents:documents,authenticated_mfa_records:authenticators,authenticated_mail_records:mail,key_verified_with_data:documents+authenticators+mail>0,warning:'Internal checks only; external custody and restricted runtime startup require separate verification.'}));
+ console.log(JSON.stringify({migration_checksums:migrations.length,integrity_exceptions:health.integrity_exceptions,authenticated_documents:documents,authenticated_mfa_records:authenticators,authenticated_mail_records:mail,authenticated_protected_case_records:protectedCases,key_verified_with_data:documents+authenticators+mail+protectedCases>0,warning:'Internal checks only; external custody and restricted runtime startup require separate verification.'}));
 }catch{console.error('Restore validation failed: schema, ledger, or encrypted-data integrity check failed. No sensitive record was logged.');process.exitCode=1;}
 finally{key.fill(0);await db.end();}

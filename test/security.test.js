@@ -17,3 +17,11 @@ test('CSV export neutralizes spreadsheet formulas while preserving exact atomic 
  assert.equal(csvCell('\t=1+1'),'"\'\t=1+1"');
  assert.equal(csvCell('-123456789012345678901234567890'),'"-123456789012345678901234567890"');
 });
+
+test('supported regional dictionaries translate primary navigation and retain English fallback',async()=>{
+ const {translate}=await import('../public/locales.js');
+ assert.equal(translate('fr-FR','Privacy requests'),'Demandes de confidentialité');
+ assert.equal(translate('pt-PT','Security incidents'),'Incidentes de segurança');
+ assert.equal(translate('af-ZA','Assurance policy'),'Versekeringsbeleid');
+ assert.equal(translate('pt-PT','Untranslated security notice'),'Untranslated security notice');
+});

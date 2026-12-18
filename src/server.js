@@ -15,6 +15,7 @@ import {statementRoutes} from './statements.js';
 import {sandboxRoutes} from './sandbox.js';
 import {passkeyRoutes} from './passkeys.js';
 import {staffRoutes} from './staff.js';
+import {assuranceRoutes} from './assurance.js';
 import {complianceRoutes} from './compliance.js';
 export function createApp(){
  const app=express();
@@ -30,6 +31,7 @@ export function createApp(){
  passkeyRoutes(app,limit(900000,40));
  staffRoutes(app,limit(900000,20));
  complianceRoutes(app);
+ assuranceRoutes(app,limit(60000,40));
  documentRoutes(app,limit(60000,8));
  communicationRoutes(app);
  financeRoutes(app,limit(60000,10));

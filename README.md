@@ -67,3 +67,5 @@ Phase 3 operations and isolated purchase simulation: see [PHASE3.md](PHASE3.md).
 Phase 4 production-readiness controls and deployment templates: [PHASE4.md](PHASE4.md).
 
 Phase 5 financial governance, dual-controlled asset policies, purchase review, internal exception evidence, access reviews and recovery verification: [PHASE5.md](PHASE5.md). All real asset policies are fail-closed until independently approved; the crypto gateway is still deferred.
+
+Phase 6 recurring assurance, privacy requests and retention, incident operations, and accessibility/locale updates: [PHASE6.md](PHASE6.md). Apply migration 007 before using the new screens. Real settlement remains deferred.
