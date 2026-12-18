@@ -1,7 +1,10 @@
 import pg from 'pg';
 import {notificationEmail} from './mail.js';
 import { config } from './config.js';
-export const pool = new pg.Pool({connectionString:config.database, max:12, statement_timeout:15000, idle_in_transaction_session_timeout:15000});
+export const pool = new pg.Pool({connectionString:config.database, max:12, connectionTimeoutMillis:5000, statement_timeout:15000, idle_in_transaction_session_timeout:15000});
+// pg removes disconnected idle clients. Active transactions still surface their
+// failure to the caller. Never implicitly replay a financial operation.
+pool.on('error',()=>console.error('Idle database connection lost'));
 export const query = (sql, args=[]) => pool.query(sql,args);
 export const one = async (db,sql,args=[]) => (await db.query(sql,args)).rows[0];
 export async function tx(fn) {

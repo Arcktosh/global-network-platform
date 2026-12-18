@@ -1,3 +1,4 @@
+import {readHealth} from './monitoring.js';
 import multer from 'multer';
 import {normalizeLogo} from './logo.js';
 import {pool,one,tx,audit} from './db.js';
@@ -46,5 +47,11 @@ export function operationsRoutes(app){
    return {...n,recipient_count:r.rowCount};
   });res.status(201).json(result);
  });
- app.get('/api/admin/operations',permit('audit.read'),async(req,res)=>res.json({...await one(pool,'SELECT * FROM operations_health'),...await one(pool,'SELECT * FROM governance_health'),...await one(pool,'SELECT * FROM assurance_health')}));
+ app.get('/api/admin/operations',permit('audit.read'),async(req,res)=>{
+  const db=await pool.connect();
+  try{
+   const {snapshot,alerts}=await readHealth(db);
+   res.json({...snapshot,active_alerts:alerts});
+  }finally{db.release();}
+ });
 }

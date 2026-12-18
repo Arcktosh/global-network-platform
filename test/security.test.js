@@ -25,3 +25,13 @@ test('supported regional dictionaries translate primary navigation and retain En
  assert.equal(translate('af-ZA','Assurance policy'),'Versekeringsbeleid');
  assert.equal(translate('pt-PT','Untranslated security notice'),'Untranslated security notice');
 });
+
+test('all fixed form labels, actions, headings and empty-state titles have regional entries',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {hasTranslation}=await import('../public/locales.js');
+ const code=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ const labels=new Set(Array.from(code.matchAll(/\b(?:header|btn|select|input|textArea|checkbox|card|metric|empty)\('([^']+)'/g),match=>match[1]));
+ assert(labels.size>300);
+ for(const locale of ['af-ZA','pt-PT','fr-FR'])
+  assert.deepEqual([...labels].filter(label=>!hasTranslation(locale,label)),[],locale);
+});

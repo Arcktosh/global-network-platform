@@ -2,7 +2,7 @@ import 'dotenv/config';
 import pg from 'pg';
 import { readdir,readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-const client=new pg.Client({connectionString:process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL});
+const client=new pg.Client({connectionString:process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL,connectionTimeoutMillis:10000});
 await client.connect();
 try {
  await client.query('SELECT pg_advisory_lock(481090)');

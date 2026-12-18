@@ -92,3 +92,9 @@ GRANT INSERT(id,user_id,requirement_id,filename,mime,byte_size,sha256,encrypted_
 REVOKE INSERT,UPDATE ON tickets FROM gnp_runtime;
 GRANT INSERT(upload_id) ON tickets TO gnp_runtime;
 GRANT UPDATE(status,reason_id,reason_snapshot,note,reviewed_by,reviewed_at) ON tickets TO gnp_runtime;
+
+-- Phase 7. No writes to thresholds or direct modification of completion time.
+GRANT SELECT(checksum) ON schema_migrations TO gnp_runtime;
+GRANT SELECT ON worker_health,monitor_rules TO gnp_runtime;
+GRANT EXECUTE ON FUNCTION complete_operations_run() TO gnp_runtime;
+GRANT EXECUTE ON FUNCTION monitor_assurance() TO gnp_runtime;

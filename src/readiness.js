@@ -1,8 +1,12 @@
-import {readdir} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {readdir,readFile} from 'node:fs/promises';
 const expected=(await readdir(new URL('../db/',import.meta.url))).filter(n=>/^\d+.*\.sql$/.test(n)).sort();
+const checksums=new Map(await Promise.all(expected.map(async name=>[
+ name,createHash('sha256').update(await readFile(new URL('../db/'+name,import.meta.url))).digest('hex')
+])));
 export async function assertReady(db){
- const rows=(await db.query('SELECT name FROM schema_migrations WHERE name=ANY($1::text[])',[expected])).rows;
- if(rows.length!==expected.length)throw Error('Required database migrations are not applied');
+ const rows=(await db.query('SELECT name,checksum FROM schema_migrations')).rows;
+ if(rows.length!==expected.length||rows.some(r=>checksums.get(r.name)!==r.checksum))throw Error('Database migration set or checksum mismatch');
  // Read-only privilege and schema checks, deliberately avoid sensitive rows.
  await db.query('SELECT id FROM platform_brand LIMIT 0');
  await db.query('SELECT id FROM passkeys LIMIT 0');
@@ -13,4 +17,6 @@ export async function assertReady(db){
  if(!(await db.query('SELECT id FROM assurance_policy')).rows.length)throw Error('Assurance policy unavailable');
  await db.query('SELECT id FROM privacy_requests LIMIT 0');
  await db.query('SELECT id FROM security_incidents LIMIT 0');
+ if((await db.query('SELECT operations_stale FROM worker_health')).rowCount!==1)throw Error('Missing worker policy');
+ await db.query('SELECT metric FROM monitor_rules LIMIT 0');
 }

@@ -69,3 +69,9 @@ jobs:
             if(!blocked)throw new Error('Restored runtime account mutation privilege');
           }finally{await db.end();}
           JS
+          DATABASE_URL="postgres://gnp_runtime:synthetic-runtime-only@localhost:5432/$RESTORE_DRILL_DATABASE" node scripts/recovery-smoke.mjs
+      - name: Rehearse planned PostgreSQL switchover on private synthetic clusters
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install --no-install-recommends -y postgresql-16
+          PATH="/usr/lib/postgresql/16/bin:$PATH" bash scripts/failover-drill.sh

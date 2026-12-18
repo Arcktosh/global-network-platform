@@ -1,7 +1,7 @@
 # External PostgreSQL, ClamAV and TLS reverse proxy; see PHASE4.md.
 # Separate protected env files are provisioned on the host, never committed.
 x-app: &service
-  image: gnp-platform:local
+  image: gnp-platform:${GNP_IMAGE_TAG:-local}
   build: .
   init: true
   read_only: true

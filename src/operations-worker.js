@@ -7,5 +7,6 @@ try{
  const newsletters=await publishDue(),support=await escalateDue(),reconciliation=await tx(db=>captureReconciliation(db)),assurance=await runAssurance();
  // Clean expired sessions; challenge rows cascade and cannot accumulate after expiry.
  const expired=await pool.query("DELETE FROM sessions WHERE expires_at<=now() OR last_seen_at<=now()-interval '30 minutes'");
+ await pool.query('SELECT complete_operations_run()');
  console.log(JSON.stringify({newsletters,support,reconciliation,assurance,expired_sessions:expired.rowCount}));
 }finally{await pool.end();}

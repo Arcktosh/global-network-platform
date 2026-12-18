@@ -4,6 +4,7 @@ import pg from 'pg';
 import {fileURLToPath} from 'node:url';
 import {pool as appPool,one} from './db.js';
 const pool=process.env.MAIL_DATABASE_URL?new pg.Pool({connectionString:process.env.MAIL_DATABASE_URL,max:3,statement_timeout:15000}):appPool;
+if(pool!==appPool)pool.on('error',()=>console.error('Idle mail database connection lost'));
 export const closeMailPool=()=>pool===appPool?Promise.resolve():pool.end();
 async function tx(fn){const c=await pool.connect();try{await c.query('BEGIN');const r=await fn(c);await c.query('COMMIT');return r}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}
 import {config} from './config.js';
