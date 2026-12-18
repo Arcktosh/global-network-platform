@@ -98,3 +98,14 @@ GRANT SELECT(checksum) ON schema_migrations TO gnp_runtime;
 GRANT SELECT ON worker_health,monitor_rules TO gnp_runtime;
 GRANT EXECUTE ON FUNCTION complete_operations_run() TO gnp_runtime;
 GRANT EXECUTE ON FUNCTION monitor_assurance() TO gnp_runtime;
+
+-- Phase 8. Revisions and receipts remain immutable. No direct balance writes.
+GRANT SELECT ON member_fields,member_answers,member_agreements,agreement_receipts,vendor_profiles,payment_accounts,beneficiaries TO gnp_runtime;
+GRANT INSERT(label,scope,kind,choices,required,sort_order),UPDATE(active) ON member_fields TO gnp_runtime;
+GRANT INSERT(id,user_id,field_id,value),UPDATE(value),DELETE ON member_answers TO gnp_runtime;
+GRANT INSERT(title,body,digest,version,author),UPDATE(retired_at) ON member_agreements TO gnp_runtime;
+GRANT INSERT(user_id,agreement_id) ON agreement_receipts TO gnp_runtime;
+GRANT INSERT(id,user_id,business_name,description,registration),UPDATE(state,note,reviewer,reviewed_at) ON vendor_profiles TO gnp_runtime;
+GRANT INSERT(user_id,label),UPDATE(archived_at) ON payment_accounts TO gnp_runtime;
+GRANT INSERT(sender,recipient,vendor_id,label,source_account),UPDATE(state,changed_at) ON beneficiaries TO gnp_runtime;
+GRANT INSERT(payment_account) ON accounts TO gnp_runtime;

@@ -19,7 +19,7 @@ export async function enforceLimits(db,user,asset,amount,purchase=false){
  // Gross accepted amounts, including subsequently failed purchases, in the rolling last 24h.
  const sql=purchase?
  "SELECT COALESCE(sum(amount),0)::text AS total FROM orders WHERE user_id=$1 AND asset_id=$2 AND created_at>=now()-interval '24 hours'":
- "SELECT COALESCE(sum(amount),0)::text AS total FROM journal WHERE actor_id=$1 AND asset_id=$2 AND kind IN ('vault_to_payment','payment_to_vault') AND created_at>=now()-interval '24 hours'";
+ "SELECT COALESCE(sum(amount),0)::text AS total FROM journal WHERE actor_id=$1 AND asset_id=$2 AND kind IN ('vault_to_payment','payment_to_vault','account_transfer','member_transfer') AND created_at>=now()-interval '24 hours'";
  const {total}=await one(db,sql,[user,asset]);
  if(BigInt(total)+BigInt(amount)>BigInt(daily))throw httpError(409,'Rolling 24-hour asset limit exceeded');
  return p;
@@ -37,7 +37,7 @@ async function freshStaff(db,req,permission){
  return id;
 }
 async function eligible(db,id){
- const u=await one(db,`SELECT id FROM users WHERE id=$1 AND role='member' AND status='verified' AND email_verified_at IS NOT NULL AND mfa_secret IS NOT NULL AND NOT mfa_recovery_required AND member_compliance_ready(id) FOR UPDATE`,[id]);
+ const u=await one(db,`SELECT id FROM users WHERE id=$1 AND role='member' AND status='verified' AND email_verified_at IS NOT NULL AND mfa_secret IS NOT NULL AND NOT mfa_recovery_required AND member_compliance_ready(id) AND terms_current(id) FOR UPDATE`,[id]);
  return !!u&&await verifiedRequirements(db,id);
 }
 async function canReview(db,id){

@@ -1,3 +1,4 @@
+import {searchParams} from './membership.js';
 import {pool,one,tx,audit,alert} from './db.js';
 import {auth,permit,admin,hasPermission} from './auth.js';
 import {verifiedRequirements} from './documents.js';
@@ -16,7 +17,7 @@ export function complianceRoutes(app){
  });
  app.get('/api/admin/compliance',reviewerAccess,async(req,res)=>{
   const members=(await pool.query(`SELECT u.id,u.name,u.email,u.status,u.country,(email_verified_at IS NOT NULL) AS email_verified,c.id AS case_id,c.status AS case_status,c.recommendation,c.reviewer_id,c.approver_id,c.risk_label,c.created_at AS case_created_at,s.deadline,s.stage AS review_stage
-   FROM users u LEFT JOIN member_review_schedule s ON s.user_id=u.id LEFT JOIN LATERAL (SELECT * FROM compliance_cases WHERE user_id=u.id ORDER BY created_at DESC LIMIT 1) c ON true WHERE u.role='member' ORDER BY (c.status='submitted') DESC NULLS LAST,u.created_at DESC LIMIT 500`)).rows;
+   FROM users u LEFT JOIN member_review_schedule s ON s.user_id=u.id LEFT JOIN LATERAL (SELECT * FROM compliance_cases WHERE user_id=u.id ORDER BY created_at DESC LIMIT 1) c ON true WHERE u.role='member' AND strpos(lower(concat_ws(' ',u.name,u.email,u.member_no,s.stage,c.status)),lower($1))>0 ORDER BY (c.status='submitted') DESC NULLS LAST,u.created_at DESC,u.id LIMIT 100 OFFSET $2`,searchParams(req))).rows;
   const checks=(await pool.query('SELECT * FROM compliance_checks WHERE active ORDER BY sort_order,label')).rows,risks=(await pool.query('SELECT * FROM compliance_risk_levels WHERE active ORDER BY label')).rows;
   res.json({members,checks,risks});
  });

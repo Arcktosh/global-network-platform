@@ -8,7 +8,7 @@ if(!['localhost','127.0.0.1'].includes(target.hostname)||target.username!=='gnp_
  throw Error('Isolated runtime target required');
 Object.assign(process.env,{NODE_ENV:'production',APP_ORIGIN:'https://recovery.invalid',
 
- ENABLE_GATEWAY:'false',GATEWAY_SECRET:'',ENABLE_PURCHASE_SANDBOX:'false',ALLOW_UNSCANNED_DEMO:'false'});
+ ENABLE_INTERNAL_TRANSFERS:'false',ENABLE_GATEWAY:'false',GATEWAY_SECRET:'',ENABLE_PURCHASE_SANDBOX:'false',ALLOW_UNSCANNED_DEMO:'false'});
 const {createApp}=await import('../src/server.js');
 const {pool}=await import('../src/db.js');
 const server=createApp().listen(0,'127.0.0.1');

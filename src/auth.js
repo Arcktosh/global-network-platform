@@ -1,3 +1,4 @@
+import {registrationData} from './membership.js';
 import {config} from './config.js';
 import {pool,one,tx,audit} from './db.js';
 import {randomToken,hash,equal,passwordHash,passwordValid,dummyPassword,newMfa,base32,seal,unseal,checkTotp,httpError,requiredText,uuid} from './security.js';
@@ -8,7 +9,7 @@ const cookieOptions={httpOnly:true,secure:config.prod,sameSite:'strict',path:'/'
 function cookie(req){return (req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);}
 export async function loadSession(req,res,next){
  const token=cookie(req);if(token&&/^[A-Za-z0-9_-]{43}$/.test(token)){
-  req.session=await one(pool,`SELECT s.id AS session_id,s.token_hash,s.csrf,s.mfa_verified,s.mfa_method,s.recovery_only,u.id,u.email,u.name,u.phone,u.country,u.locale,u.newsletter,u.role,u.status,(u.email_verified_at IS NOT NULL) AS email_verified,(u.mfa_secret IS NOT NULL) AS mfa_enabled,u.mfa_recovery_required,EXISTS(SELECT 1 FROM passkeys pk WHERE pk.user_id=u.id) AS passkey_enrolled,r.label AS staff_role,COALESCE(r.active AND sa.active,false) AS staff_active,ARRAY(SELECT rp.permission FROM staff_role_permissions rp WHERE rp.role_id=r.id AND r.active AND sa.active) AS permissions
+  req.session=await one(pool,`SELECT s.id AS session_id,s.token_hash,s.csrf,s.mfa_verified,s.mfa_method,s.recovery_only,u.id,u.member_no,u.email,u.name,u.phone,u.country,u.locale,u.newsletter,u.role,u.status,(u.email_verified_at IS NOT NULL) AS email_verified,(u.mfa_secret IS NOT NULL) AS mfa_enabled,u.mfa_recovery_required,EXISTS(SELECT 1 FROM passkeys pk WHERE pk.user_id=u.id) AS passkey_enrolled,r.label AS staff_role,COALESCE(r.active AND sa.active,false) AS staff_active,ARRAY(SELECT rp.permission FROM staff_role_permissions rp WHERE rp.role_id=r.id AND r.active AND sa.active) AS permissions
   FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN staff_assignments sa ON sa.user_id=u.id LEFT JOIN staff_roles r ON r.id=sa.role_id
   WHERE s.token_hash=$1 AND expires_at>now() AND last_seen_at>now()-interval '30 minutes' AND (s.mfa_verified OR s.recovery_only OR u.mfa_secret IS NULL OR s.created_at>now()-interval '5 minutes')`,[hash(token)]);
   if(req.session)await pool.query("UPDATE sessions SET last_seen_at=now() WHERE token_hash=$1 AND last_seen_at<now()-interval '1 minute'",[req.session.token_hash]);
@@ -57,6 +58,7 @@ export function authRoutes(app,limiter){
  app.post('/api/register',limiter,async(req,res)=>{
   const email=validateEmail(req.body.email),name=requiredText(req.body.name,120),p=await passwordHash(validatePassword(req.body.password));
   await tx(async db=>{
+   const save=await registrationData(db,req.body);
    const open=await one(db,"SELECT value FROM settings WHERE key='registration_open'");
    if(open?.value!==true)throw httpError(403,'Registration is currently closed');
    // Reserve pending staff invitation addresses against public registration.
@@ -64,7 +66,7 @@ export function authRoutes(app,limiter){
    const invited=await one(db,'SELECT id FROM staff_invites WHERE email=$1 AND used_at IS NULL AND expires_at>now()',[email]);
    if(invited)return;
    const u=await one(db,'INSERT INTO users(email,name,password_hash,locale) SELECT $1,$2,$3,default_locale FROM platform_brand WHERE id ON CONFLICT(email) DO NOTHING RETURNING id,email',[email,name,p]);
-   if(u){await issueToken(db,u,'verify_email');await audit(db,u.id,'member.register',u.id);}
+   if(u){await save(u.id);await issueToken(db,u,'verify_email');await audit(db,u.id,'member.register',u.id);}
   });
   res.status(202).json({message:'Registration received. Sign in to submit documents and check your email to verify ownership.'});
  });

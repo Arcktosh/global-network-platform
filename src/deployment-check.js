@@ -47,7 +47,7 @@ async function main(){
    console.log(JSON.stringify({monitor:true,webhook_configured:!!receiver(process.env)}));
   }else{
    const {config}=await import('./config.js');
-   if(!config.prod||config.gateway||config.demo||config.sandbox||config.secret.length||!config.trustProxy)throw Error();
+   if(!config.prod||config.internal||config.gateway||config.demo||config.sandbox||config.secret.length||!config.trustProxy)throw Error();
    const {unseal}=await import('./security.js');
    console.log(JSON.stringify(await checkRuntime(db,unseal)));
   }

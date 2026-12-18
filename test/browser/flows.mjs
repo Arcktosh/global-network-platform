@@ -8,6 +8,7 @@ const browser=await chromium.launch({executablePath:await chromiumBinary.executa
 try{
  const page=await browser.newPage({viewport:{width:1350,height:900}}),errors=[];
  page.on('pageerror',err=>errors.push(err.message));page.on('dialog',d=>d.accept());
+ page.setDefaultTimeout(8000);page.on('pageerror',e=>console.error(e.message));
  async function heading(label){try{await page.getByRole('heading',{name:label,exact:true,level:1}).waitFor({timeout:10000})}catch(e){console.log(label,errors);throw e;}}
  async function login(email,byte,role='admin',offset=-1){await page.goto(base);await heading('Welcome back');await page.getByLabel('Email address').fill(email);await page.getByLabel('Password',{exact:true}).fill('synthetic-ui-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();await heading('Verify sign-in');
  // Avoid submitting the oldest accepted time step across a 30-second boundary.
@@ -15,8 +16,39 @@ try{
  await page.getByLabel('Authenticator code').fill(totp(offset,byte));await page.getByRole('button',{name:'Verify sign-in'}).click();await heading(role==='admin'?'Back office overview':'Overview');}
  async function nav(s,h){await page.goto(base+'/#'+s);await heading(h);}
  async function signout(){await page.getByRole('button',{name:'Sign out',exact:true}).click();await heading('Welcome back');}
+ await page.goto(base);
+ await page.getByRole('button',{name:'Create account'}).click();
+ await page.locator('select[name^="custom:"]').selectOption('South');
+ await page.getByLabel('I accept Test terms',{exact:false}).check();
+ await page.getByLabel('Full name').fill('New member');
+ await page.getByLabel('Email address').fill('registration@example.test');
+ await page.getByLabel('Password',{exact:true}).fill('synthetic-ui-password');
+ await page.getByRole('button',{name:'Create account'}).click();
+ await heading('Welcome back');
  await login('fixture-member@example.test',9,'member');
- await nav('profile','Profile & security');await page.getByLabel('Regional format').selectOption('fr-FR');await page.getByRole('button',{name:'Save locale'}).click();await heading('Profil et sécurité');assert.equal(await page.locator('html').getAttribute('lang'),'fr-FR');
+ await nav('agreements','Agreements');
+ await page.getByLabel('I accept Test terms',{exact:false}).check();
+ await page.getByRole('button',{name:'Accept agreement'}).click();
+ await page.getByText(/^Accepted /).waitFor();
+ await nav('payments','Payment accounts');
+ await page.getByLabel('New account name').fill('Medical');
+ await page.getByRole('button',{name:'Create account'}).click();
+ await page.getByRole('heading',{name:'Medical',exact:true}).waitFor();
+ await nav('beneficiaries','Beneficiaries');
+ await nav('vendor','Vendor account');
+ await page.getByLabel('Business name').fill('Fixture Services');
+ await page.getByLabel('Registration number').fill('Test-101');
+ await page.getByLabel('Business description').fill('Test services');
+ await page.getByRole('button',{name:'Apply for vendor account'}).click();
+ await page.getByText('Fixture Services',{exact:true}).waitFor();
+ await nav('profile','Profile & security');
+ const region=page.locator('select[name^="custom:"]');
+ await region.selectOption('North');
+ const previousRegion=await region.elementHandle();
+ await page.getByRole('button',{name:'Save member details'}).click();
+ await previousRegion.waitForElementState('hidden');
+ assert.equal(await region.inputValue(),'North');
+ await page.getByLabel('Regional format').selectOption('fr-FR');await page.getByRole('button',{name:'Save locale'}).click();await heading('Profil et sécurité');assert.equal(await page.locator('html').getAttribute('lang'),'fr-FR');
  await page.getByLabel('Format régional').selectOption('en-ZA');await page.getByRole('button',{name:'Enregistrer la langue'}).click();await heading('Profile & security');
  for(const [locale,headingText] of [['af-ZA','Profiel en sekuriteit'],['pt-PT','Perfil e segurança'],['en-ZA','Profile & security']]){
   const settings=page.locator('form[data-action="locale"]');
@@ -29,6 +61,15 @@ try{
  const member=page.locator('form[data-action="privacy-request"]');await member.locator('[name="type_code"]').selectOption('access');await member.locator('[name="description"]').fill('Synthetic browser privacy request');await member.getByRole('button',{name:'Submit request'}).click();await page.getByText('Synthetic browser privacy request',{exact:true}).waitFor();
  await signout();
  await login('fixture-admin@example.test',7);await nav('privacy-admin','Privacy management');
+ await nav('members','Members');
+ await page.getByLabel('Search records').fill('registration@example.test');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.locator('article.doc').filter({hasText:'registration@example.test'}).getByRole('button',{name:'Member details',exact:true}).click();
+ await page.getByText('South',{exact:true}).waitFor();
+ await nav('setup','Forms & agreements');
+ await nav('vendors','Vendor reviews');
+ await page.getByText('Fixture Services',{exact:true}).waitFor();
+ await nav('reports','Network reports');
  await nav("operations","Operations");await page.getByText("No active alerts",{exact:true}).waitFor();await nav("privacy-admin","Privacy management");
  const propose=page.locator('form[data-action="privacy-propose"]');await propose.locator('[name="response"]').fill('Synthetic verified browser response');await propose.locator('[name="password"]').fill('synthetic-ui-password');await propose.locator('[name="code"]').fill(totp(0,7));await propose.getByRole('button',{name:'Propose response'}).click();await page.getByText('Independent reviewer required.',{exact:true}).waitFor();
  await nav('incidents','Security incidents');
@@ -39,5 +80,8 @@ try{
  await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await nav('assurance','Assurance policy');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await signout();await login('fixture-member@example.test',9,'member',0);await nav('privacy','Privacy requests');await page.getByText('Synthetic verified browser response',{exact:false}).waitFor();
+ for(const [path,name] of [['agreements','Agreements'],['payments','Payment accounts'],['beneficiaries','Beneficiaries'],['vendor','Vendor account']]){
+  await nav(path,name);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),path);
+ }
  assert.deepEqual(errors,[]);console.log('Acceptance browser smoke passed: member request, two-person response, incident creation, assurance screens, French, Afrikaans and Portuguese locales, skip link, responsive width.');
 }finally{await browser.close()}

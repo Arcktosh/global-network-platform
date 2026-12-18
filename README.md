@@ -71,3 +71,5 @@ Phase 5 financial governance, dual-controlled asset policies, purchase review, i
 Phase 6 recurring assurance, privacy requests and retention, incident operations, and accessibility/locale updates: [PHASE6.md](PHASE6.md). Apply migration 007 before using the new screens. Real settlement remains deferred.
 
 [Phase 7 deployment and acceptance guide](PHASE7.md) covers migration 008, signed operational alerts, Compose release automation, browser checks and planned PostgreSQL switchover.
+
+[Phase 8 member and vendor services](PHASE8.md) covers migration 009, configurable registration and profile fields, agreement versions, named payment accounts, beneficiary transfers, vendor approvals and CSV reporting. Internal transfers and external settlement are disabled in the supplied deployment.
