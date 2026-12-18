@@ -70,7 +70,7 @@ export function billingRoutes(app,limit){
    const i=await one(db,invoiceSql+' WHERE i.id=$1 AND i.payer_id=$2 FOR UPDATE OF i',[id,user]);
    if(i.status!=='open')throw unavailable();
    const route=await prepare(db,{id:user,from,to:'payment',asset:i.asset_id,payee:i.beneficiary_id,recipient:i.vendor_owner});
-   const result=await execute(db,route,i.amount,'invoice:'+id);
+   const result=await execute(db,route,i.amount,'invoice:'+id,req.body.fee);
    if(!await one(db,'UPDATE vendor_invoices SET posting=$2 WHERE id=$1 AND expires_at>clock_timestamp() RETURNING id',[id,result.id]))throw unavailable();
    await audit(db,user,'invoice.paid',id,{posting:result.id});
    return result;

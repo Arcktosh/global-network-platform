@@ -14,7 +14,7 @@ async function targetStaff(db,id,actor){
 export function staffRoutes(app,limiter){
  app.get('/api/admin/staff',permit('staff.manage'),async(req,res)=>{
   const staff=(await pool.query("SELECT u.id,u.name,u.email,u.status,(u.mfa_secret IS NOT NULL) AS mfa_enabled,r.label AS role,r.id AS role_id,r.assignable,a.active FROM users u JOIN staff_assignments a ON a.user_id=u.id JOIN staff_roles r ON r.id=a.role_id WHERE u.role='admin' ORDER BY u.name")).rows;
-  const roles=(await pool.query('SELECT r.id,r.code,r.label,r.assignable,r.active,ARRAY(SELECT p.label FROM staff_role_permissions rp JOIN staff_permissions p ON p.code=rp.permission WHERE rp.role_id=r.id ORDER BY p.label) AS permissions FROM staff_roles r ORDER BY r.label')).rows;
+  const roles=(await pool.query('SELECT r.id,r.code,r.label,r.assignable,r.active,ARRAY(SELECT q.label FROM role_parents e JOIN staff_roles q ON q.id=e.parent WHERE e.child=r.id ORDER BY q.label) parents,ARRAY(SELECT p.label FROM effective_permissions rp JOIN staff_permissions p ON p.code=rp.permission WHERE rp.role_id=r.id ORDER BY p.label) AS permissions FROM staff_roles r ORDER BY r.label')).rows;
   const changes=(await pool.query('SELECT c.*,r.label AS role_label,u.name AS target_name,m.name AS requester_name, a.name AS decider_name FROM staff_changes c LEFT JOIN staff_roles r ON r.id=c.role_id LEFT JOIN users u ON u.id=c.target_id JOIN users m ON m.id=c.requested_by LEFT JOIN users a ON a.id=c.decided_by ORDER BY (c.status=\'pending\') DESC,c.created_at DESC LIMIT 300')).rows;
   res.json({staff,roles,changes});
  });

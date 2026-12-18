@@ -93,8 +93,8 @@ export function services({api,e,card,header,row,chip,input,form,hidden,option,se
  }
  async function payments(){
   const [p,f]=await Promise.all([api('/payments'),api('/finance')]);
-  const names=p.named.map(n=>[n.id,n.label]),payees=p.people.filter(x=>x.outgoing&&x.state==='confirmed'&&(!x.business_name||x.vendor_state==='approved'));
-  const assetOptions=f.assets.filter(a=>a.active&&a.policy_enabled).map(a=>'<option data-scale="'+e(a.scale)+'" value="'+e(a.id)+'">'+e(a.symbol+' · '+a.network)+'</option>').join('');
+  const names=p.named.map(n=>[n.id,n.label]),payees=p.people.filter(x=>!p.restriction&&x.outgoing&&x.state==='confirmed'&&(!x.business_name||x.vendor_state==='approved'));
+  const assetOptions=f.assets.filter(a=>a.active&&a.policy_enabled).map(a=>'<option data-fee="'+e(a.transfer_fee)+'" data-scale="'+e(a.scale)+'" value="'+e(a.id)+'">'+e(a.symbol+' · '+a.network)+'</option>').join('');
   const balances=p.named.map(n=>{
    const values=p.balances.filter(x=>x.payment_account===n.id&&x.balance!=='0');
    return '<article class="pocket"><h3>'+e(n.label)+'</h3>'+(values.length?values.map(v=>{
@@ -110,7 +110,7 @@ export function services({api,e,card,header,row,chip,input,form,hidden,option,se
     input('Amount','amount','text','','required inputmode="decimal" maxlength="58"')+securityFields()+btn(send?'Review payment':'Review transfer'));
   };
   return header('Payment accounts','Split balances by purpose. Named accounts are budgeting tools, with no interest or pension benefits.',link('#beneficiaries','Beneficiaries'))+
-   '<div class="stack">'+main(card('My accounts',f.assets.map(a=>row(a.symbol+' · '+a.network,'Vault '+money(a.vault,a.scale)+' · Main payment '+money(a.payment,a.scale))).join('')+
+   '<div class="stack">'+(p.restriction?'<p class="notice">'+(p.restriction==='frozen'?'Outgoing funds are frozen. Contact support.':'Only movements between your own accounts are allowed.')+'</p>':'')+main(card('My accounts',f.assets.map(a=>row(a.symbol+' · '+a.network,'Vault '+money(a.vault,a.scale)+' · Main payment '+money(a.payment,a.scale))).join('')+
     '<div class="pockets">'+balances+'</div>'+form('svc-account',input('New account name','label','text','','required maxlength="48" placeholder="Medical, pension, savings…"')+btn('Create account'))),
     (!p.accepted?card('Agreement required',link('#agreements','Review agreements')):!p.enabled||!assetOptions?card('Transfers unavailable','Transfers require an enabled asset, current verification, MFA and active internal payments.'):
     card('Between my accounts',transfer(false))+card('Send a payment',payees.length?transfer(true):link('#beneficiaries','Add a confirmed beneficiary'))))+
@@ -144,8 +144,10 @@ export function services({api,e,card,header,row,chip,input,form,hidden,option,se
     const selected=name=>f.elements.namedItem(name).selectedOptions[0];
     const amount=units(d.amount,Number(selected('asset').dataset.scale));
     const recipient=selected(d.beneficiary?'beneficiary':'to').text;
-    if(!confirm('Transfer '+d.amount+' '+selected('asset').text+' from '+selected('from').text+' to '+recipient+'? This posts immediately.'))return false;
-    return post('/payments/transfer',{...d,amount});
+    const fee=d.beneficiary?selected('asset').dataset.fee:'0',scale=Number(selected('asset').dataset.scale);
+    const cost=fee==='0'?'':' Non-refundable fee '+money(fee,scale)+'. Total debit '+money(String(BigInt(amount)+BigInt(fee)),scale)+'.';
+    if(!confirm('Transfer '+d.amount+' '+selected('asset').text+' from '+selected('from').text+' to '+recipient+'?'+cost+' This posts immediately.'))return false;
+    return post('/payments/transfer',{...d,amount,fee});
    }
    default:throw Error('Unknown action');
   }

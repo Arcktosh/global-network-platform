@@ -16,6 +16,8 @@ export async function audit(db, actor, action,target, details={}) {
  await db.query('INSERT INTO audit_log(actor_id,action,target_id,details) VALUES($1,$2,$3,$4)',[actor,action,target,JSON.stringify(details)]);
 }
 export async function alert(db,user,title,body,kind='update') {
+ const template=await one(db,'SELECT t.in_app,p.display_name FROM notice_templates t CROSS JOIN platform_brand p WHERE t.kind=$1',[kind]);
+ if(template)body=template.in_app.replaceAll('{brand}',()=>template.display_name).replaceAll('{kind}',()=>kind)+'\n'+body;
  await db.query('INSERT INTO alerts(user_id,title,body,kind) VALUES($1,$2,$3,$4)',[user,title,body,kind]);
  await notificationEmail(db,user,kind);
 }

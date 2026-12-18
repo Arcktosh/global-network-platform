@@ -1,3 +1,5 @@
+import {managementRoutes} from './management.js';
+import {commerceRoutes} from './commerce.js';
 import {billingRoutes} from "./billing.js";
 import {planRoutes} from "./plans.js";
 import {internalRoutes} from './internal.js';
@@ -40,6 +42,8 @@ export function createApp(){
  documentRoutes(app,limit(60000,8));
  communicationRoutes(app);
  financeRoutes(app,limit(60000,10));
+ managementRoutes(app,limit(60000,24));
+ commerceRoutes(app,limit(60000,18));
  billingRoutes(app,limit(60000,36));
  planRoutes(app,limit(60000,24));
  internalRoutes(app,limit(60000,10),limit(60000,15));
@@ -53,6 +57,7 @@ export function createApp(){
  app.use((req,res)=>res.status(404).json({error:'Not found'}));
  app.use((err,req,res,next)=>{
   if(res.headersSent)return next(err);
+  if(err.code==='P0001'&&['spending restricted','incompatible roles'].includes(err.message))return res.status(409).json({error:err.message});
   if(err.code==='P0001'&&['account spending limit','beneficiary waiting period'].includes(err.message))
    return res.status(409).json({error:err.message==='account spending limit'?'Account spending limit exceeded':'Beneficiary waiting period has not ended'});
   const status=err.status|| (err.code==='LIMIT_FILE_SIZE'?413:err.code==='23505'?409:err.code==='P0001'&&err.message==='insufficient funds'?409:500);

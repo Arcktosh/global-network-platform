@@ -11,15 +11,19 @@ export async function lockPolicy(db,asset,exclusive=false){
  await db.query('SELECT pg_advisory_xact_lock'+(exclusive?'':'_shared')+"(hashtextextended('finance-policy:'||$1,0))",[asset]);
  return one(db,'SELECT * FROM active_finance_policies WHERE asset_id=$1',[asset]);
 }
-export async function enforceLimits(db,user,asset,amount,purchase=false){
+export async function enforceLimits(db,user,asset,amount,purchase=false,expectedFee=null){
  const p=await lockPolicy(db,asset);
  if(!p?.enabled)throw httpError(423,'Asset financial policy is not enabled');
+ if(expectedFee!==null){
+  if(expectedFee!==p.transfer_fee)throw httpError(409,'Fee changed. Review the total again.');
+  amount=String(BigInt(amount)+BigInt(p.transfer_fee));
+ }
  const max=p[purchase?'purchase_max':'transfer_max'],daily=p[purchase?'purchase_daily':'transfer_daily'];
  if(BigInt(amount)>BigInt(max))throw httpError(409,'Amount exceeds the configured transaction limit');
  // Gross accepted amounts, including subsequently failed purchases, in the rolling last 24h.
  const sql=purchase?
  "SELECT COALESCE(sum(amount),0)::text AS total FROM orders WHERE user_id=$1 AND asset_id=$2 AND created_at>=now()-interval '24 hours'":
- "SELECT COALESCE(sum(amount),0)::text AS total FROM journal WHERE actor_id=$1 AND asset_id=$2 AND kind IN ('vault_to_payment','payment_to_vault','account_transfer','member_transfer','member_refund') AND created_at>=now()-interval '24 hours'";
+ "SELECT COALESCE(sum(amount),0)::text AS total FROM journal WHERE actor_id=$1 AND asset_id=$2 AND kind IN ('vault_to_payment','payment_to_vault','account_transfer','member_transfer','member_refund','transfer_fee') AND created_at>=now()-interval '24 hours'";
  const {total}=await one(db,sql,[user,asset]);
  if(BigInt(total)+BigInt(amount)>BigInt(daily))throw httpError(409,'Rolling 24-hour asset limit exceeded');
  return p;
@@ -32,16 +36,16 @@ export async function createOrderReview(db,order,policy,amount){
 async function freshStaff(db,req,permission){
  const id=req.session.id;
  await consumeMfa(db,id,req.body.code,req.body.password);
- if(!await one(db,`SELECT u.id FROM users u JOIN staff_assignments s ON s.user_id=u.id JOIN staff_roles r ON r.id=s.role_id JOIN staff_role_permissions p ON p.role_id=r.id
+ if(!await one(db,`SELECT u.id FROM users u JOIN staff_assignments s ON s.user_id=u.id JOIN staff_roles r ON r.id=s.role_id JOIN effective_permissions p ON p.role_id=r.id
  WHERE u.id=$1 AND u.role='admin' AND u.status='verified' AND u.email_verified_at IS NOT NULL AND s.active AND r.active AND p.permission=$2`,[id,permission]))throw httpError(403,'Staff permission no longer active');
  return id;
 }
 async function eligible(db,id){
- const u=await one(db,`SELECT id FROM users WHERE id=$1 AND role='member' AND status='verified' AND email_verified_at IS NOT NULL AND mfa_secret IS NOT NULL AND NOT mfa_recovery_required AND member_compliance_ready(id) AND terms_current(id) FOR UPDATE`,[id]);
+ const u=await one(db,`SELECT id FROM users WHERE id=$1 AND role='member' AND status='verified' AND email_verified_at IS NOT NULL AND mfa_secret IS NOT NULL AND NOT mfa_recovery_required AND member_compliance_ready(id) AND terms_current(id) AND NOT EXISTS(SELECT FROM spend_holds WHERE member_id=$1 AND released_at IS NULL) FOR UPDATE`,[id]);
  return !!u&&await verifiedRequirements(db,id);
 }
 async function canReview(db,id){
- return !!await one(db,`SELECT u.id FROM users u JOIN staff_assignments s ON s.user_id=u.id JOIN staff_roles r ON r.id=s.role_id JOIN staff_role_permissions p ON p.role_id=r.id
+ return !!await one(db,`SELECT u.id FROM users u JOIN staff_assignments s ON s.user_id=u.id JOIN staff_roles r ON r.id=s.role_id JOIN effective_permissions p ON p.role_id=r.id
  WHERE u.id=$1 AND u.role='admin' AND u.status='verified' AND u.email_verified_at IS NOT NULL AND u.mfa_secret IS NOT NULL AND NOT u.mfa_recovery_required AND s.active AND r.active AND p.permission='finance.review'`,[id]);
 }
 export async function captureReconciliation(db,actor=null){
@@ -52,7 +56,7 @@ export async function captureReconciliation(db,actor=null){
  const findings=await db.query('INSERT INTO reconciliation_findings(run_id,code,asset_id,entity_key,expected,observed) SELECT $1,code,asset_id,entity_key,expected,observed FROM financial_exceptions',[r.id]);
  await audit(db,actor,'finance.reconciliation_captured',r.id,{findings:findings.rowCount});return {id:r.id,findings:findings.rowCount};
 }
-const accessSnapshot=`jsonb_build_object('role_id',r.id,'role',r.label,'assignment_active',s.active,'role_active',r.active,'status',u.status,'assigned_at',s.assigned_at,'mfa_enabled',u.mfa_secret IS NOT NULL,'recovery_required',u.mfa_recovery_required,'passkey_enrolled',EXISTS(SELECT 1 FROM passkeys k WHERE k.user_id=u.id),'permissions',ARRAY(SELECT p.permission FROM staff_role_permissions p WHERE p.role_id=r.id ORDER BY p.permission))`;
+const accessSnapshot=`jsonb_build_object('role_id',r.id,'role',r.label,'assignment_active',s.active,'role_active',r.active,'status',u.status,'assigned_at',s.assigned_at,'mfa_enabled',u.mfa_secret IS NOT NULL,'recovery_required',u.mfa_recovery_required,'passkey_enrolled',EXISTS(SELECT 1 FROM passkeys k WHERE k.user_id=u.id),'permissions',ARRAY(SELECT p.permission FROM effective_permissions p WHERE p.role_id=r.id ORDER BY p.permission))`;
 export function governanceRoutes(app,limiter){
  app.get('/api/admin/governance',permit('finance.read'),async(req,res)=>{
   const [assets,policies,orders,health]=await Promise.all([
@@ -69,13 +73,15 @@ export function governanceRoutes(app,limiter){
  app.post('/api/admin/governance/policies',permit('finance.policy'),limiter,async(req,res)=>{
   const b=req.body,asset=uuid(b.asset_id),baseId=b.base_id?uuid(b.base_id):null,reason=requiredText(b.reason,1000),values=amountFields.map(k=>positiveUnits(b[k]));
   if(typeof b.enabled!=='boolean'||BigInt(values[1])<BigInt(values[0])||BigInt(values[3])<BigInt(values[2])||BigInt(values[4])>BigInt(values[2]))throw httpError(400,'Invalid financial policy limits');
+  const fee=b.transfer_fee===undefined||b.transfer_fee==='0'?'0':positiveUnits(b.transfer_fee);
+  if(BigInt(fee)>=BigInt(values[0]))throw httpError(400,'Fee must be below the transfer maximum');
   const hours=int(b.review_hours,1,720),activity=int(b.activity_count,1,100000),cooling=int(b.cooling_hours,0,720);
   const result=await tx(async db=>{
    const actor=await freshStaff(db,req,'finance.policy'),base=await lockPolicy(db,asset,true);
    if(!await one(db,'SELECT id FROM assets WHERE id=$1',[asset]))throw httpError(404,'Asset not found');
    if((base?.id||null)!==baseId)throw httpError(409,'Active policy changed; reload before proposing revision');
    if(await one(db,"SELECT id FROM finance_policy_changes WHERE asset_id=$1 AND status='pending'",[asset]))throw httpError(409,'A policy request is already pending');
-   const r=await one(db,'INSERT INTO finance_policy_changes(asset_id,base_id,enabled,transfer_max,transfer_daily,purchase_max,purchase_daily,review_threshold,review_hours,activity_count,requested_by,reason,cooling_hours) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id',[asset,base?.id||null,b.enabled,...values,hours,activity,actor,reason,cooling]);
+   const r=await one(db,'INSERT INTO finance_policy_changes(asset_id,base_id,enabled,transfer_max,transfer_daily,purchase_max,purchase_daily,review_threshold,review_hours,activity_count,requested_by,reason,cooling_hours,transfer_fee) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id',[asset,base?.id||null,b.enabled,...values,hours,activity,actor,reason,cooling,fee]);
    await audit(db,actor,'finance.policy_requested',r.id,{asset});return r;
   });res.status(201).json(result);
  });

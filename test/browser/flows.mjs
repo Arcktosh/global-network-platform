@@ -71,6 +71,7 @@ try{
  await page.getByText('Fixture Services',{exact:true}).waitFor();
  await nav('reports','Network reports');
  await nav('payment-review','Payment review');
+ for(const [path,name] of [['analytics','Financial analytics'],['markets','Currencies and rates'],['roles','Role hierarchy'],['identity','Organizations and notices'],['holds','Spending restrictions']])await nav(path,name);
  await nav("operations","Operations");await page.getByText("No active alerts",{exact:true}).waitFor();await nav("privacy-admin","Privacy management");
  const propose=page.locator('form[data-action="privacy-propose"]');await propose.locator('[name="response"]').fill('Synthetic verified browser response');await propose.locator('[name="password"]').fill('synthetic-ui-password');await propose.locator('[name="code"]').fill(totp(0,7));await propose.getByRole('button',{name:'Propose response'}).click();await page.getByText('Independent reviewer required.',{exact:true}).waitFor();
  await nav('incidents','Security incidents');
@@ -90,7 +91,7 @@ try{
  await page.getByText('Download PDF',{exact:true}).click();
  assert.match((await file).suggestedFilename(),/\.pdf$/);
  await nav('privacy','Privacy requests');await page.getByText('Synthetic verified browser response',{exact:false}).waitFor();
- for(const [path,name] of [['plans','Payment plans'],['invoices','Invoices'],['history','Payment history'],['agreements','Agreements'],['payments','Payment accounts'],['beneficiaries','Beneficiaries'],['vendor','Vendor account']]){
+ for(const [path,name] of [['portfolio','Portfolio'],['store','Vendor stores'],['payroll','Bulk payments'],['plans','Payment plans'],['invoices','Invoices'],['history','Payment history'],['agreements','Agreements'],['payments','Payment accounts'],['beneficiaries','Beneficiaries'],['vendor','Vendor account']]){
   await nav(path,name);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),path);
  }
  assert.deepEqual(errors,[]);console.log('Acceptance browser smoke passed: member request, two-person response, incident creation, assurance screens, French, Afrikaans and Portuguese locales, skip link, responsive width.');

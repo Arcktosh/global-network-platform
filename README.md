@@ -75,3 +75,5 @@ Phase 6 recurring assurance, privacy requests and retention, incident operations
 [Phase 8 member and vendor services](PHASE8.md) covers migration 009, configurable registration and profile fields, agreement versions, named payment accounts, beneficiary transfers, vendor approvals and CSV reporting. Internal transfers and external settlement are disabled in the supplied deployment.
 
 [Phase 9 payment planning and vendor billing](PHASE9.md) covers migration 010, scheduled transfers, savings goals, spending controls, invoices and QR links, refunds and disputes, risk review and statement PDFs. The supplied deployment keeps internal transfers and the crypto gateway disabled.
+
+[Phase 10 financial and organization management](PHASE10.md) introduces migration 011, currency estimates, independently approved transfer fees, vendor catalogues, payroll, financial analytics, spending controls, document renewal, role inheritance and branded notices. The release keeps internal transfers and external settlement disabled.

@@ -41,7 +41,7 @@ export function communicationRoutes(app){
   await tx(async db=>{const t=await one(db,'UPDATE threads SET status=$2 WHERE id=$1 RETURNING user_id',[id,status]);if(!t)throw httpError(404,'Conversation not found');await audit(db,req.session.id,'thread.status',id,{status});await alert(db,t.user_id,'Support conversation updated','Conversation '+status+'.','message');});res.json({ok:true});
  });
  app.get('/api/admin/support/config',permit('support.manage'),async(req,res)=>{
-  const [priorities,staff]=await Promise.all([pool.query('SELECT * FROM support_priorities ORDER BY sort_order,id'),pool.query(`SELECT u.id,u.name FROM users u JOIN staff_assignments a ON a.user_id=u.id AND a.active JOIN staff_roles r ON r.id=a.role_id AND r.active JOIN staff_role_permissions p ON p.role_id=r.id AND p.permission='support.manage' WHERE u.status<>'suspended' ORDER BY u.name`)]);
+  const [priorities,staff]=await Promise.all([pool.query('SELECT * FROM support_priorities ORDER BY sort_order,id'),pool.query(`SELECT u.id,u.name FROM users u JOIN staff_assignments a ON a.user_id=u.id AND a.active JOIN staff_roles r ON r.id=a.role_id AND r.active JOIN effective_permissions p ON p.role_id=r.id AND p.permission='support.manage' WHERE u.status<>'suspended' ORDER BY u.name`)]);
   res.json({priorities:priorities.rows,staff:staff.rows});
  });
  app.post('/api/admin/support/priorities',permit('support.configure'),async(req,res)=>{
@@ -58,7 +58,7 @@ export function communicationRoutes(app){
   const id=uuid(req.params.id),priority=uuid(req.body.priority_id),assigned=req.body.assigned_to?uuid(req.body.assigned_to):null;
   await tx(async db=>{
    const p=await one(db,'SELECT id,response_hours FROM support_priorities WHERE id=$1 AND active',[priority]);if(!p)throw httpError(400,'Inactive priority');
-   if(assigned&&!await one(db,`SELECT u.id FROM users u JOIN staff_assignments a ON a.user_id=u.id AND a.active JOIN staff_roles r ON r.id=a.role_id AND r.active JOIN staff_role_permissions p ON p.role_id=r.id AND p.permission='support.manage' WHERE u.id=$1 AND u.status<>'suspended'`,[assigned]))throw httpError(400,'Invalid support assignee');
+   if(assigned&&!await one(db,`SELECT u.id FROM users u JOIN staff_assignments a ON a.user_id=u.id AND a.active JOIN staff_roles r ON r.id=a.role_id AND r.active JOIN effective_permissions p ON p.role_id=r.id AND p.permission='support.manage' WHERE u.id=$1 AND u.status<>'suspended'`,[assigned]))throw httpError(400,'Invalid support assignee');
    const t=await one(db,"UPDATE threads SET priority_id=$2,assigned_to=$3,response_due_at=created_at+$4::int*interval '1 hour' WHERE id=$1 RETURNING id",[id,priority,assigned,p.response_hours]);
    if(!t)throw httpError(404,'Conversation not found');await audit(db,req.session.id,'support.assigned',id,{priority,assigned});
   });res.json({ok:true});
