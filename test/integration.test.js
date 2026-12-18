@@ -7,7 +7,9 @@ import {readFile} from 'node:fs/promises';
 import pg from 'pg';
 import {authenticator} from './passkey-fixture.js';
 import {PNG} from 'pngjs';
-test('account, role, compliance, communication, ledger and isolated commerce integration', {skip:!process.env.TEST_DATABASE_URL,timeout:90000},async t=>{
+// This serial fixture runs the full password and MFA checks across all phases.
+// Bound individual API calls separately so a hung request fails with its route.
+test('account, role, compliance, communication, ledger and isolated commerce integration', {skip:!process.env.TEST_DATABASE_URL,timeout:240000},async t=>{
  // Run only against a disposable database. Synthetic scanner and provider; no real funds.
  const scanner=net.createServer(socket=>{let b=Buffer.alloc(0);socket.on('data',c=>{b=Buffer.concat([b,c]);if(b.length>14&&b.subarray(-4).equals(Buffer.alloc(4)))socket.write('stream: OK\0')})});
  await new Promise(r=>scanner.listen(0,'127.0.0.1',r)); t.after(()=>scanner.close());
@@ -32,7 +34,9 @@ test('account, role, compliance, communication, ledger and isolated commerce int
   async call(path,method='GET',body,expected=200,origin='https://test.example'){
    const headers={Origin:origin,'X-CSRF-Token':this.csrf,Cookie:this.cookie};
    if(body&&!(body instanceof FormData))headers['Content-Type']='application/json';
-   const r=await fetch(base+'/api'+path,{method,headers,body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});
+   const signal=AbortSignal.timeout(20000);
+   const r=await fetch(base+'/api'+path,{method,headers,signal,body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)})
+    .catch(error=>{if(signal.aborted)throw Error('Timeout in '+method+' '+path.split('?')[0],{cause:error});throw error;});
    const cookie=r.headers.get('set-cookie');if(cookie)this.cookie=cookie.split(';')[0];
    const data=await r.json();assert.equal(r.status,expected,JSON.stringify(data));if(data.csrf)this.csrf=data.csrf;if(data.user?.csrf)this.csrf=data.user.csrf;return data;
   }
@@ -205,6 +209,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const previousBase=base;
  base='http://127.0.0.1:'+services.address().port;
  try{
+  console.info('Starting member services and commerce');
   await (await import('./member-services.js')).memberServices({admin,approver,adminMfa,approverMfa,member,m,payee:new Client(),password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool,base});
  }finally{base=previousBase;services.close();}
  // Password reset revokes every existing session without weakening MFA.
@@ -322,6 +327,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  });}
  finally{await monitor.end();}
 
+ console.info('Starting branding and support');
  // Locale/branding management, sanitized PNG and private support escalation.
  await member.call('/account/locale','POST',{locale:'af-ZA'});
  assert.equal((await member.call('/session')).user.locale,'af-ZA');
@@ -441,6 +447,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await approver.call('/admin/incidents/'+incident.id+'/events','POST',{action:'resolved',note:'Independent closure',...await fresh(approverMfa)});
  const finalIncident=await admin.call('/admin/incidents/'+incident.id);assert.equal(finalIncident.incident.state,'resolved');assert.equal(finalIncident.events.length,4);assert.equal(finalIncident.incident.summary,'Synthetic investigation');assert(!((await one(pool,'SELECT summary FROM security_incidents WHERE id=$1',[incident.id])).summary.includes(Buffer.from('Synthetic investigation'))));
  await assert.rejects(runtimePool.query("DELETE FROM incident_events WHERE incident_id=$1",[incident.id]),/permission denied/);
+ console.info('Starting sandbox isolation');
  // Production and gateway service never expose sandbox routes.
  await member.call('/sandbox','GET',undefined,404);
  const invalidConfig=spawnSync(process.execPath,['--input-type=module','-e',"await import('./src/config.js')"],{env:{...process.env,ENABLE_PURCHASE_SANDBOX:'true'},encoding:'utf8'});
