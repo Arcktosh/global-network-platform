@@ -161,6 +161,16 @@ export function Dashboard({
   const { asset, compliance, documents, news } = data;
   const schedule = compliance.schedule,
     verified = user.status === 'verified';
+  const requiredDocuments = documents.filter((doc) => doc.required),
+    approvedDocuments = requiredDocuments.filter((doc) => doc.status === 'approved').length,
+    pendingDocuments = requiredDocuments.length - approvedDocuments,
+    documentProgress = requiredDocuments.length
+      ? Math.round((approvedDocuments / requiredDocuments.length) * 100)
+      : 0,
+    documentSummary = requiredDocuments.length
+      ? `${approvedDocuments} of ${requiredDocuments.length} required documents approved`
+      : t('No requirements configured'),
+    outstandingDocuments = requiredDocuments.filter((doc) => doc.status !== 'approved').slice(0, 4);
   const widgets: Record<string, ReactNode> = {
     vault: (
       <Metric
@@ -181,13 +191,23 @@ export function Dashboard({
     documents: (
       <Metric
         title={t('Required documents')}
-        value={data.pending + ' remaining'}
+        value={pendingDocuments + ' remaining'}
         detail={data.unread + ' unread alerts'}
         symbol="▤"
       />
     ),
     checklist: (
       <Card title={t('Verification checklist')}>
+        <section className="member-progress" aria-label={t('Required document review progress')}>
+          <div className="member-progress-copy">
+            <div>
+              <small>{t('Required documents')}</small>
+              <strong>{documentSummary}</strong>
+            </div>
+            <span>{requiredDocuments.length ? `${documentProgress}%` : '—'}</span>
+          </div>
+          <progress max={100} value={documentProgress} aria-label={documentSummary} />
+        </section>
         <Row name={t('Email ownership')} detail={t('Verify your registered email.')}>
           {user.email_verified ? (
             <Status value="verified" />
@@ -206,15 +226,26 @@ export function Dashboard({
             }
           />
         </Row>
-        {documents.length ? (
-          documents.map((doc) => (
-            <Row key={doc.id} name={doc.title} detail={t(doc.required ? 'Required' : 'Optional')}>
+        {outstandingDocuments.length ? (
+          outstandingDocuments.map((doc) => (
+            <Row
+              key={doc.id}
+              name={doc.title}
+              detail={doc.status === 'pending' ? 'Submitted for review' : t('Required')}
+            >
               <Status value={doc.status || 'not submitted'} />
             </Row>
           ))
+        ) : requiredDocuments.length ? (
+          <Row name={t('Required documents')} detail="All required documents are approved.">
+            <Status value="approved" />
+          </Row>
         ) : (
-          <Empty title={t('No active requirements')} />
+          <Empty title={t('No requirements configured')} />
         )}
+        <Link className="member-checklist-link" prefetch={false} href="/documents/">
+          {t('View all documents')} <span aria-hidden="true">→</span>
+        </Link>
       </Card>
     ),
     news: (
@@ -274,6 +305,32 @@ export function Dashboard({
             </Link>
           </div>
         )}
+        <nav className="dashboard-shortcuts" aria-label={t('Quick links')}>
+          <Link className="dashboard-shortcut" prefetch={false} href="/documents/">
+            <span className="shortcut-icon" aria-hidden="true">▤</span>
+            <span className="shortcut-copy">
+              <strong>{t('Documents')}</strong>
+              <small>{t('Document checklist')}</small>
+            </span>
+            <span className="shortcut-arrow" aria-hidden="true">→</span>
+          </Link>
+          <Link className="dashboard-shortcut" prefetch={false} href="/history/">
+            <span className="shortcut-icon" aria-hidden="true">↔</span>
+            <span className="shortcut-copy">
+              <strong>{t('Payment history')}</strong>
+              <small>Recent payments and transfers</small>
+            </span>
+            <span className="shortcut-arrow" aria-hidden="true">→</span>
+          </Link>
+          <Link className="dashboard-shortcut" prefetch={false} href="/profile/">
+            <span className="shortcut-icon" aria-hidden="true">⚙</span>
+            <span className="shortcut-copy">
+              <strong>{t('Profile & security')}</strong>
+              <small>Profile and sign-in settings</small>
+            </span>
+            <span className="shortcut-arrow" aria-hidden="true">→</span>
+          </Link>
+        </nav>
         <div className="actions">
           <Link prefetch={false} href="/preferences/">
             Customize dashboard
