@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 process.env.DATA_KEY=Buffer.alloc(32,1).toString('base64');
 process.env.DATABASE_URL||='postgres://localhost/unused';
 const s=await import('../src/security.js');
-const {detectMime}=await import('../src/documents.js');
+const {detectMime}=await import('../src/services/documents.js');
 test('password hashes use distinct salts and verify',async()=>{const a=await s.passwordHash('a-long-test-password'),b=await s.passwordHash('a-long-test-password');assert.notEqual(a,b);assert(await s.passwordValid('a-long-test-password',a));assert.equal(await s.passwordValid('wrong',a),false)});
 test('authenticated encryption rejects wrong context and mutation',()=>{const a=s.seal(Buffer.from('private document'),'upload:a');assert.equal(s.unseal(a,'upload:a').toString(),'private document');assert.throws(()=>s.unseal(a,'upload:b'));a[28]^=1;assert.throws(()=>s.unseal(a,'upload:a'))});
 test('TOTP RFC test vector, expiry and replay rejection',()=>{const key=Buffer.from('12345678901234567890');assert.equal(s.totp(key,1),'287082');assert.equal(s.checkTotp(key,'287082',-1,59000),1);assert.equal(s.checkTotp(key,'287082',1,59000),null);assert.equal(s.checkTotp(key,'287082',-1,180000),null)});

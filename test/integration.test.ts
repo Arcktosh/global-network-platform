@@ -26,7 +26,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const runtimeUrl=new URL(process.env.TEST_DATABASE_URL!);runtimeUrl.username='gnp_runtime';runtimeUrl.password='synthetic-runtime-only';
  process.env.DATABASE_URL=runtimeUrl.toString();
  const {pool:runtimePool,one,tx}=await import('../src/db.js'),{createApp}=await import('../src/server.js');
- const sec=await import('../src/security.js'),{post,accounts}=await import('../src/finance.js'),{decodeMail}=await import('../src/mail.js'),{processOne,closeMailPool}=await import('../src/mail-worker.js');
+ const sec=await import('../src/security.js'),{post,accounts}=await import('../src/services/finance.js'),{decodeMail}=await import('../src/mail.js'),{processOne,closeMailPool}=await import('../src/mail-worker.js');
  const server=createApp().listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
  t.after(async()=>{await new Promise(r=>server.close(r));await runtimePool.end();await closeMailPool();await pool.end()});
  let base='http://127.0.0.1:'+(server.address() as net.AddressInfo).port;const tag=randomUUID().slice(0,8),password='integration-test-password';
@@ -178,7 +178,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await admin.call('/admin/governance/orders/'+deniedOrder.id+'/review','POST',{decision:'reject',note:'Release reserved fixture',...await fresh(adminMfa)});
  await admin.call('/admin/governance/orders/'+deniedOrder.id+'/review','POST',{decision:'reject',note:'Replay',...await fresh(adminMfa)},409);
  const afterReview=(await member.call('/finance')).assets.find(a=>a.id===asset.id)!;assert.deepEqual([afterReview.vault,afterReview.payment,afterReview.hold],['400','500','0']);
- const {enforceLimits}=await import('../src/governance.js');
+ const {enforceLimits}=await import('../src/services/governance.js');
  await assert.rejects(tx(c=>enforceLimits(c,m.id,asset.id,'200',true)),/Rolling 24-hour asset limit exceeded/);
  const access=await admin.call('/admin/access-reviews'),target=access.find((x:ApiRecord)=>x.id===supportMfa.id);
  await admin.call('/admin/access-reviews/'+adminMfa.id,'POST',{outcome:'retain',snapshot:access.find((x:ApiRecord)=>x.id===adminMfa.id).snapshot,note:'Self',...await fresh(adminMfa)},403);
@@ -195,7 +195,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await admin.call('/admin/governance/findings/'+signal.id+'/acknowledge','POST',{note:'Duplicate',...await fresh(adminMfa)},409);
  assert((await admin.call('/admin/governance/reconciliation')).current.some((f:ApiRecord)=>f.code==='activity_threshold'));
  await assert.rejects(runtimePool.query('DELETE FROM reconciliation_findings WHERE id=$1',[signal.id]),/permission denied/);
- const {captureReconciliation}=await import('../src/governance.js');
+ const {captureReconciliation}=await import('../src/services/governance.js');
  const daily=await Promise.all([tx(c=>captureReconciliation(c)),tx(c=>captureReconciliation(c))]);
  assert.equal(daily.filter(Boolean).length,1);
  const ac=await tx(c=>accounts(c,m.id,asset.id));
@@ -435,7 +435,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await approver.call('/admin/assurance/policy/'+extension.id+'/decide','POST',{decision:'approve',note:'Independent extension',...await fresh(approverMfa)});
  assert.equal((await member.call('/compliance/status')).schedule.stage,'expired');
  assert.equal((await member.call('/finance')).enabled,false);
- const {runAssurance}=await import('../src/assurance.js');
+ const {runAssurance}=await import('../src/services/assurance.js');
  await pool.query("INSERT INTO auth_throttle(key,attempts,window_started_at) VALUES('old-synthetic-fixture',100,now()-interval '2 days')");
  const signals=await Promise.all([runAssurance(),runAssurance()]);
  assert.equal(signals.reduce((a,x)=>a+x.members,0),2);

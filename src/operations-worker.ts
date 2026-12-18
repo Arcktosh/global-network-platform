@@ -1,10 +1,10 @@
-import {deliverPush} from './experience.js';
-import {notifyRenewals} from './management.js';
-import {runPlans} from "./plans.js";
+import {deliverPush} from './services/experience.js';
+import {notifyRenewals} from './services/management.js';
+import {runPlans} from "./services/plans.js";
 import {pool,tx} from './db.js';
 import {publishDue} from './news-publisher.js';
-import {captureReconciliation} from './governance.js';
-import {runAssurance} from './assurance.js';
+import {captureReconciliation} from './services/governance.js';
+import {runAssurance} from './services/assurance.js';
 import {escalateDue} from './support-escalation.js';
 try{
  const renewals=await notifyRenewals(),plans=await runPlans(),newsletters=await publishDue(),support=await escalateDue(),reconciliation=await tx(db=>captureReconciliation(db)),assurance=await runAssurance();

@@ -1,7 +1,7 @@
 import type {ApiRecord} from '../client/contracts.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {notifyRenewals} from '../src/management.js';
+import {notifyRenewals} from '../src/services/management.js';
 import {seal,hash} from '../src/security.js';
 
 export async function storeTest({payee,target,asset,member,fresh}:Pick<import('./fixtures.js').Fixtures,'payee'|'target'|'asset'|'member'|'fresh'>){

@@ -1,7 +1,7 @@
 import type {ApiRecord} from '../client/contracts.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {runPlans,allocation} from '../src/plans.js';
+import {runPlans,allocation} from '../src/services/plans.js';
 
 export async function automation({pool,runtimePool,admin,adminMfa,member,payee,m,target,asset,pocket,request,fresh,base}:Pick<import('./fixtures.js').Fixtures,'pool'|'runtimePool'|'admin'|'adminMfa'|'member'|'payee'|'m'|'target'|'asset'|'pocket'|'request'|'fresh'|'base'>){
  const setup=async(extra={},status=201)=>{

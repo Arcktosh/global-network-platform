@@ -95,7 +95,7 @@ export async function memberServices({admin,approver,adminMfa,approverMfa,member
  const scheduled=await member.call('/plans','POST',{asset:asset.id,from:'payment',to:'payment',beneficiary:personal.id,cap:'1',cadence:'daily',runs:3,
   start:new Date(Date.now()+3600000).toISOString(),key:randomUUID(),...await fresh(m)},201);
  await pool.query("UPDATE transfer_plans SET starts_at=now()-interval '1 hour',next_at=now()-interval '1 hour' WHERE id=$1",[scheduled.id]);
- const {runPlans}=await import('../src/plans.js');
+ const {runPlans}=await import('../src/services/plans.js');
  await Promise.all([runPlans(),runPlans()]);
  assert.equal((await pool.query('SELECT count(*)::int n FROM plan_results WHERE plan_id=$1 AND posting IS NOT NULL',[scheduled.id])).rows[0].n,1);
  assert.equal((await member.call('/plans')).plans[0].completed,1);
