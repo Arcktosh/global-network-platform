@@ -73,3 +73,5 @@ Phase 6 recurring assurance, privacy requests and retention, incident operations
 [Phase 7 deployment and acceptance guide](PHASE7.md) covers migration 008, signed operational alerts, Compose release automation, browser checks and planned PostgreSQL switchover.
 
 [Phase 8 member and vendor services](PHASE8.md) covers migration 009, configurable registration and profile fields, agreement versions, named payment accounts, beneficiary transfers, vendor approvals and CSV reporting. Internal transfers and external settlement are disabled in the supplied deployment.
+
+[Phase 9 payment planning and vendor billing](PHASE9.md) covers migration 010, scheduled transfers, savings goals, spending controls, invoices and QR links, refunds and disputes, risk review and statement PDFs. The supplied deployment keeps internal transfers and the crypto gateway disabled.

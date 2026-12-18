@@ -7,14 +7,14 @@ import {enforceLimits} from './governance.js';
 import {positiveUnits,uuid,requiredText,httpError,hash} from './security.js';
 import {sendCsv} from './reporting.js';
 
-async function resolveAccount(db,owner,asset,code){
+export async function resolveAccount(db,owner,asset,code){
  if(['payment','vault'].includes(code))return (await accounts(db,owner,asset))[code].id;
  const named=await one(db,'SELECT id FROM payment_accounts WHERE user_id=$1 AND id=$2 AND archived_at IS NULL FOR SHARE',[owner,uuid(code)]);
  if(!named)throw httpError(404,'Payment account unavailable');
  await db.query("INSERT INTO accounts(user_id,asset_id,kind,payment_account) VALUES($1,$2,'pocket',$3) ON CONFLICT DO NOTHING",[owner,asset,named.id]);
  return (await one(db,'SELECT id FROM accounts WHERE payment_account=$1 AND asset_id=$2 AND user_id=$3',[named.id,asset,owner])).id;
 }
-async function verified(db,id){
+export async function verified(db,id){
  const user=await one(db,'SELECT * FROM users WHERE id=$1',[id]);
  if(!user||!await memberEligible(db,user))throw httpError(409,'Recipient is unavailable or requires renewed verification');
 }
@@ -26,7 +26,7 @@ export function internalRoutes(app,limit,transferLimit){
    pool.query("SELECT payment_account,asset_id,balance::text FROM accounts WHERE user_id=$1 AND kind='pocket'",[id]),
    pool.query(`SELECT b.id,b.sender=$1 AS outgoing,CASE WHEN b.sender=$1 THEN b.label END label,
     CASE WHEN b.sender=$1 THEN b.source_account END source_account,
-    b.state,b.created_at,u.member_no,v.business_name,v.state AS vendor_state
+    b.state,b.created_at,b.changed_at,u.member_no,v.business_name,v.state AS vendor_state
     FROM beneficiaries b JOIN users u ON u.id=CASE WHEN b.sender=$1 THEN b.recipient ELSE b.sender END
     LEFT JOIN vendor_profiles v ON v.id=b.vendor_id
     WHERE (b.sender=$1 OR b.recipient=$1) AND b.state<>'removed' ORDER BY b.created_at DESC`,[id]),
@@ -37,7 +37,7 @@ export function internalRoutes(app,limit,transferLimit){
     JOIN assets a ON a.id=j.asset_id JOIN users s ON s.id=d.user_id JOIN users r ON r.id=c.user_id
     LEFT JOIN payment_accounts p ON p.id=d.payment_account LEFT JOIN payment_accounts q ON q.id=c.payment_account
     LEFT JOIN beneficiaries b ON b.id=j.beneficiary_id LEFT JOIN vendor_profiles v ON v.id=b.vendor_id
-    WHERE j.kind IN ('member_transfer','account_transfer','vault_to_payment','payment_to_vault') AND (d.user_id=$1 OR c.user_id=$1)
+    WHERE j.kind IN ('member_transfer','member_refund','account_transfer','vault_to_payment','payment_to_vault') AND (d.user_id=$1 OR c.user_id=$1)
     ORDER BY j.created_at DESC,j.id DESC LIMIT 100`,[id]),
    one(pool,"SELECT (SELECT value FROM settings WHERE key='funds_paused') AS paused,terms_current($1) AS accepted,member_compliance_ready($1) AS verified",[id])
   ]);
@@ -60,6 +60,7 @@ export function internalRoutes(app,limit,transferLimit){
    if(!await one(db,'SELECT id FROM payment_accounts WHERE id=$1 AND user_id=$2 AND archived_at IS NULL FOR UPDATE',[id,user]))throw httpError(404,'Account unavailable');
    if(await one(db,'SELECT id FROM accounts WHERE payment_account=$1 AND balance<>0',[id]))throw httpError(409,'Empty the account before archiving');
    if(await one(db,"SELECT id FROM beneficiaries WHERE source_account=$1 AND state<>'removed'",[id]))throw httpError(409,'Remove the linked beneficiary connections first');
+   if(await one(db,"SELECT p.id FROM transfer_plans p JOIN accounts a ON a.id IN (p.source_id,p.destination_id) WHERE p.state='active' AND a.payment_account=$1",[id]))throw httpError(409,'Cancel linked payment plans first');
    await db.query('UPDATE payment_accounts SET archived_at=now() WHERE id=$1',[id]);
    await audit(db,user,'payment_account.archived',id);
   });res.json({ok:true});
@@ -104,34 +105,56 @@ export function internalRoutes(app,limit,transferLimit){
   if(payee&&!link)throw httpError(404,'Unknown beneficiary');
   const fingerprint=hash(JSON.stringify(['internal',asset,amount,from,to,payee]));
   res.json(await runCommand(req,fingerprint,async(db,id,key)=>{
-   if(!await one(db,'SELECT id FROM assets WHERE id=$1 AND active',[asset]))throw httpError(409,'Asset unavailable');
-   if(payee){
-    const row=await one(db,"SELECT vendor_id,source_account FROM beneficiaries WHERE id=$1 AND sender=$2 AND recipient=$3 AND state='confirmed' FOR SHARE",[payee,id,link.recipient]);
-    if(!row)throw httpError(409,'Beneficiary confirmation required');
-    if(row.source_account&&row.source_account!==from)throw httpError(409,'Select the linked payment account');
-    if(row.vendor_id&&!await one(db,"SELECT id FROM vendor_profiles WHERE id=$1 AND user_id=$2 AND state='approved' FOR SHARE",[row.vendor_id,link.recipient]))throw httpError(409,'Vendor unavailable');
-    await verified(db,link.recipient);
-   }
-   await enforceLimits(db,id,asset,amount);
-   const debit=await resolveAccount(db,id,asset,from),credit=await resolveAccount(db,link?.recipient||id,asset,to);
-   const primary=['vault','payment'];
-   const kind=payee?'member_transfer':primary.includes(from)&&primary.includes(to)?from+'_to_'+to:'account_transfer';
-   const j=await post(db,{asset,debit,credit,kind,amount,actor:id,reference:'internal:'+id+':'+key,beneficiary:payee});
-   await audit(db,id,'finance.'+kind,j.id,{asset,amount,beneficiary:payee});
-   await alert(db,id,'Transfer completed','See Payment accounts for the receipt.','funds');
-   if(payee)await alert(db,link.recipient,'Payment received','An internal transfer was credited to your main payment account.','funds');
-   return {id:j.id,status:'completed'};
+   const route=await prepare(db,{id,asset,from,to,payee,recipient:link?.recipient});
+   return execute(db,route,amount,'internal:'+id+':'+key);
   },{internal:true,recipient:link?.recipient}));
  });
  app.get('/api/admin/internal-report',permit('finance.read'),async(req,res)=>{
   const from=req.query.from,to=req.query.to;
   for(const x of [from,to])if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x)||!Number.isFinite(Date.parse(x))||new Date(x).toISOString().slice(0,10)!==x)throw httpError(400,'Use valid UTC dates');
   if(to<from||Date.parse(to)-Date.parse(from)>365*86400000)throw httpError(400,'Choose up to 366 days');
-  const {rows}=await pool.query(`SELECT a.symbol,a.network,a.scale,CASE WHEN b.vendor_id IS NOT NULL THEN 'vendor_payment' ELSE j.kind END activity,
+  const {rows}=await pool.query(`SELECT a.symbol,a.network,a.scale,CASE WHEN j.kind='member_refund' THEN 'member_refund' WHEN b.vendor_id IS NOT NULL THEN 'vendor_payment' ELSE j.kind END activity,
    count(*)::int n,sum(j.amount)::text total FROM journal j JOIN assets a ON a.id=j.asset_id LEFT JOIN beneficiaries b ON b.id=j.beneficiary_id
-   WHERE j.kind IN ('member_transfer','account_transfer','vault_to_payment','payment_to_vault') AND j.created_at>=$1 AND j.created_at<$2 GROUP BY 1,2,3,4 ORDER BY 1,2,4`,
+   WHERE j.kind IN ('member_transfer','member_refund','account_transfer','vault_to_payment','payment_to_vault') AND j.created_at>=$1 AND j.created_at<$2 GROUP BY 1,2,3,4 ORDER BY 1,2,4`,
    [new Date(from),new Date(Date.parse(to)+86400000)]);
   if(req.query.format==='csv')return sendCsv(res,'internal-transfers.csv',['asset','network','scale','activity','count','atomic_volume'],rows.map(x=>[x.symbol,x.network,x.scale,x.activity,x.n,x.total]));
   res.json(rows);
  });
+}
+
+// Caller holds both member locks, ordered by UUID, until the command commits.
+export async function prepare(db,{id,asset,from,to,payee,recipient}){
+ if(!await one(db,'SELECT id FROM assets WHERE id=$1 AND active',[asset]))throw httpError(409,'Asset unavailable');
+ if(payee){
+  if(from==='vault'||to!=='payment')throw httpError(400,'Choose a payment account');
+  const row=await one(db,"SELECT vendor_id,source_account FROM beneficiaries WHERE id=$1 AND sender=$2 AND recipient=$3 AND state='confirmed' FOR SHARE",[payee,id,recipient]);
+  if(!row)throw httpError(409,'Beneficiary confirmation required');
+  if(row.source_account&&row.source_account!==from)throw httpError(409,'Select the linked payment account');
+  if(row.vendor_id&&!await one(db,"SELECT id FROM vendor_profiles WHERE id=$1 AND user_id=$2 AND state='approved' FOR SHARE",[row.vendor_id,recipient]))throw httpError(409,'Vendor unavailable');
+  await verified(db,recipient);
+ }else if(recipient||from===to)throw httpError(400,'Choose two different accounts');
+ const debit=await resolveAccount(db,id,asset,from),credit=await resolveAccount(db,recipient||id,asset,to);
+ const primary=['vault','payment'];
+ const kind=payee?'member_transfer':primary.includes(from)&&primary.includes(to)?from+'_to_'+to:'account_transfer';
+ return {id,asset,payee,recipient,debit,credit,kind};
+}
+
+export async function execute(db,{id,asset,payee,recipient,debit,credit,kind,refund},amount,reference){
+ const p=await enforceLimits(db,id,asset,amount);
+ const j=await post(db,{asset,debit,credit,kind,amount,actor:id,reference,beneficiary:payee,refund});
+ if(recipient){
+  const stats=await one(db,`SELECT count(*)::int n,
+   (SELECT changed_at>now()-interval '3 days' FROM beneficiaries WHERE id=$3) recent
+   FROM journal WHERE actor_id=$1 AND asset_id=$2 AND created_at>=now()-interval '24 hours'`,[id,asset,payee||null]);
+  const factors=[];
+  let score=0;
+  if(stats.recent){score+=20;factors.push('Recently confirmed payee');}
+  if(stats.n>=p.activity_count){score+=40;factors.push('Activity threshold reached');}
+  if(BigInt(amount)*10n>=BigInt(p.transfer_max)*8n){score+=40;factors.push('At least 80% of transfer limit');}
+  if(score)await db.query('INSERT INTO payment_signals(payment_id,score,factors) VALUES($1,$2,$3)',[j.id,score,factors]);
+  await alert(db,recipient,refund?'Refund received':'Payment received','Your main payment account was credited.','funds');
+ }
+ await audit(db,id,'finance.'+kind,j.id,{asset,amount,beneficiary:payee,refund});
+ await alert(db,id,refund?'Refund sent':'Transfer completed','See Payment accounts for the receipt.','funds');
+ return {id:j.id,status:'completed'};
 }

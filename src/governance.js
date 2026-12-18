@@ -19,7 +19,7 @@ export async function enforceLimits(db,user,asset,amount,purchase=false){
  // Gross accepted amounts, including subsequently failed purchases, in the rolling last 24h.
  const sql=purchase?
  "SELECT COALESCE(sum(amount),0)::text AS total FROM orders WHERE user_id=$1 AND asset_id=$2 AND created_at>=now()-interval '24 hours'":
- "SELECT COALESCE(sum(amount),0)::text AS total FROM journal WHERE actor_id=$1 AND asset_id=$2 AND kind IN ('vault_to_payment','payment_to_vault','account_transfer','member_transfer') AND created_at>=now()-interval '24 hours'";
+ "SELECT COALESCE(sum(amount),0)::text AS total FROM journal WHERE actor_id=$1 AND asset_id=$2 AND kind IN ('vault_to_payment','payment_to_vault','account_transfer','member_transfer','member_refund') AND created_at>=now()-interval '24 hours'";
  const {total}=await one(db,sql,[user,asset]);
  if(BigInt(total)+BigInt(amount)>BigInt(daily))throw httpError(409,'Rolling 24-hour asset limit exceeded');
  return p;
@@ -69,13 +69,13 @@ export function governanceRoutes(app,limiter){
  app.post('/api/admin/governance/policies',permit('finance.policy'),limiter,async(req,res)=>{
   const b=req.body,asset=uuid(b.asset_id),baseId=b.base_id?uuid(b.base_id):null,reason=requiredText(b.reason,1000),values=amountFields.map(k=>positiveUnits(b[k]));
   if(typeof b.enabled!=='boolean'||BigInt(values[1])<BigInt(values[0])||BigInt(values[3])<BigInt(values[2])||BigInt(values[4])>BigInt(values[2]))throw httpError(400,'Invalid financial policy limits');
-  const hours=int(b.review_hours,1,720),activity=int(b.activity_count,1,100000);
+  const hours=int(b.review_hours,1,720),activity=int(b.activity_count,1,100000),cooling=int(b.cooling_hours,0,720);
   const result=await tx(async db=>{
    const actor=await freshStaff(db,req,'finance.policy'),base=await lockPolicy(db,asset,true);
    if(!await one(db,'SELECT id FROM assets WHERE id=$1',[asset]))throw httpError(404,'Asset not found');
    if((base?.id||null)!==baseId)throw httpError(409,'Active policy changed; reload before proposing revision');
    if(await one(db,"SELECT id FROM finance_policy_changes WHERE asset_id=$1 AND status='pending'",[asset]))throw httpError(409,'A policy request is already pending');
-   const r=await one(db,'INSERT INTO finance_policy_changes(asset_id,base_id,enabled,transfer_max,transfer_daily,purchase_max,purchase_daily,review_threshold,review_hours,activity_count,requested_by,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id',[asset,base?.id||null,b.enabled,...values,hours,activity,actor,reason]);
+   const r=await one(db,'INSERT INTO finance_policy_changes(asset_id,base_id,enabled,transfer_max,transfer_daily,purchase_max,purchase_daily,review_threshold,review_hours,activity_count,requested_by,reason,cooling_hours) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id',[asset,base?.id||null,b.enabled,...values,hours,activity,actor,reason,cooling]);
    await audit(db,actor,'finance.policy_requested',r.id,{asset});return r;
   });res.status(201).json(result);
  });

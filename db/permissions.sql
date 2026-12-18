@@ -109,3 +109,13 @@ GRANT INSERT(id,user_id,business_name,description,registration),UPDATE(state,not
 GRANT INSERT(user_id,label),UPDATE(archived_at) ON payment_accounts TO gnp_runtime;
 GRANT INSERT(sender,recipient,vendor_id,label,source_account),UPDATE(state,changed_at) ON beneficiaries TO gnp_runtime;
 GRANT INSERT(payment_account) ON accounts TO gnp_runtime;
+
+-- Phase 9. No direct changes to authorized destinations, amounts or posted entries.
+GRANT INSERT(cooling_hours) ON finance_policy_changes TO gnp_runtime;
+GRANT SELECT ON account_controls,transfer_plans,plan_results,vendor_invoices,payment_cases,payment_signals TO gnp_runtime;
+GRANT INSERT,UPDATE(target,single_max,daily_max) ON account_controls TO gnp_runtime;
+GRANT INSERT(id,owner_id,source_id,destination_id,beneficiary_id,cap,basis_points,cadence,starts_at,next_at,runs),UPDATE(next_at,state,completed) ON transfer_plans TO gnp_runtime;
+GRANT INSERT ON plan_results TO gnp_runtime;
+GRANT INSERT(id,vendor_id,payer_id,beneficiary_id,asset_id,amount,description,expires_at),UPDATE(posting,cancelled_at) ON vendor_invoices TO gnp_runtime;
+GRANT INSERT(payment_id,reason),UPDATE(reviewer,decision,closed_at) ON payment_cases TO gnp_runtime;
+GRANT INSERT(payment_id,score,factors),UPDATE(reviewer,note,reviewed_at) ON payment_signals TO gnp_runtime;

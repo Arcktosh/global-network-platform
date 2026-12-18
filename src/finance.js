@@ -11,10 +11,10 @@ export async function accounts(db,user,asset){
  const rows=(await db.query('SELECT id,kind,balance FROM accounts WHERE asset_id=$1 AND (user_id=$2 OR user_id IS NULL)',[asset,user])).rows;
  return Object.fromEntries(rows.map(r=>[r.kind,r]));
 }
-export async function post(db,{asset,debit,credit,amount,kind,reference,actor=null,beneficiary=null}){
- return one(db,'INSERT INTO journal(asset_id,debit_id,credit_id,amount,kind,reference,actor_id,beneficiary_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',[asset,debit,credit,positiveUnits(amount),kind,reference,actor,beneficiary]);
+export async function post(db,{asset,debit,credit,amount,kind,reference,actor=null,beneficiary=null,refund=null}){
+ return one(db,'INSERT INTO journal(asset_id,debit_id,credit_id,amount,kind,reference,actor_id,beneficiary_id,refund_of) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',[asset,debit,credit,positiveUnits(amount),kind,reference,actor,beneficiary,refund]);
 }
-async function isPaused(db,lock=false){return (await one(db,"SELECT value FROM settings WHERE key='funds_paused'"+(lock?' FOR SHARE':'')))?.value!==false;}
+export async function isPaused(db,lock=false){return (await one(db,"SELECT value FROM settings WHERE key='funds_paused'"+(lock?' FOR SHARE':'')))?.value!==false;}
 export async function memberEligible(db,user){
  return user.role==='member'&&user.status==='verified'&&!!user.email_verified_at&&!user.mfa_recovery_required&&!!user.mfa_secret&&(await one(db,'SELECT member_compliance_ready($1) AS ready',[user.id])).ready&&await verifiedRequirements(db,user.id)&&(await one(db,'SELECT terms_current($1) ok',[user.id])).ok;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-export async function memberServices({admin,approver,adminMfa,member,m,payee,password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool}){
+export async function memberServices({admin,approver,adminMfa,member,m,payee,password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool,base}){
  const change=async body=>admin.call('/admin/membership','POST',{...body,...await fresh(adminMfa)});
  const field=await change({action:'add',label:'Province',kind:'select',scope:'both',choices:'Gauteng\nFree State',required:true,order:1});
  const term=await change({action:'publish',title:'Member policy',body:'Synthetic agreement'});
@@ -71,6 +71,7 @@ export async function memberServices({admin,approver,adminMfa,member,m,payee,pas
  assert.equal((await member.call('/payments')).balances[0].balance,'20');
  assert.equal((await member.call('/finance/statement')).totals.find(r=>r.kind==='Account · Medical').closing,'20');
  assert(!(JSON.stringify(await payee.call('/finance/statement'))).includes('Medical'));
+ await (await import("./automation.js")).automation({pool,runtimePool,admin,adminMfa,member,payee,m,target,asset,pocket,request,fresh,base});
  await decide('suspended','approved');
  await send(await transfer('5'),409);
  await member.call(path,'POST',{state:'removed',...await fresh(m)});
@@ -83,9 +84,17 @@ export async function memberServices({admin,approver,adminMfa,member,m,payee,pas
  const today=new Date().toISOString().slice(0,10);
  const report=await admin.call('/admin/internal-report?from='+today+'&to='+today);
  assert.equal(report.find(r=>r.activity==='member_transfer').total,'20');
- assert.equal(report.find(r=>r.activity==='vendor_payment').total,'20');
+ assert.equal(report.find(r=>r.activity==='vendor_payment').total,'25');
  assert((await admin.call('/admin/member-report')).some(r=>r.category==='Vendors'));
  await payee.call('/admin/member-report','GET',undefined,403);
+ // A recurring beneficiary payment executes once under a race. Password recovery revokes the remaining mandate.
+ const scheduled=await member.call('/plans','POST',{asset:asset.id,from:'payment',to:'payment',beneficiary:personal.id,cap:'1',cadence:'daily',runs:3,
+  start:new Date(Date.now()+3600000).toISOString(),key:randomUUID(),...await fresh(m)},201);
+ await pool.query("UPDATE transfer_plans SET starts_at=now()-interval '1 hour',next_at=now()-interval '1 hour' WHERE id=$1",[scheduled.id]);
+ const {runPlans}=await import('../src/plans.js');
+ await Promise.all([runPlans(),runPlans()]);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM plan_results WHERE plan_id=$1 AND posting IS NOT NULL',[scheduled.id])).rows[0].n,1);
+ assert.equal((await member.call('/plans')).plans[0].completed,1);
  await change({action:'retire',id:v2.id});
  assert.equal((await pool.query('SELECT integrity_exceptions FROM governance_health')).rows[0].integrity_exceptions,0);
 }

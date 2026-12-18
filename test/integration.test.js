@@ -121,7 +121,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  };
  // Synthetic fixture resets counters only between independent test actions, never in application code.
  const fresh=async who=>{await pool.query('UPDATE users SET mfa_counter=-1 WHERE id=$1',[who.id]);return {password,code:sec.totp(who.secret,tick())};};
- const policyBody={asset_id:asset.id,enabled:true,transfer_max:'800',transfer_daily:'800',purchase_max:'500',purchase_daily:'600',review_threshold:'150',review_hours:12,activity_count:2,reason:'Synthetic limits'};
+ const policyBody={asset_id:asset.id,enabled:true,transfer_max:'800',transfer_daily:'800',purchase_max:'500',purchase_daily:'600',review_threshold:'150',review_hours:12,activity_count:2,cooling_hours:0,reason:'Synthetic limits'};
  await support.call('/admin/governance/policies','POST',{...policyBody,...await fresh(supportMfa)},403);
  await member.call('/admin/governance','GET',undefined,403);
  const proposed=await admin.call('/admin/governance/policies','POST',{...policyBody,...await fresh(adminMfa)},201);
@@ -205,7 +205,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const previousBase=base;
  base='http://127.0.0.1:'+services.address().port;
  try{
-  await (await import('./member-services.js')).memberServices({admin,approver,adminMfa,member,m,payee:new Client(),password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool});
+  await (await import('./member-services.js')).memberServices({admin,approver,adminMfa,member,m,payee:new Client(),password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool,base});
  }finally{base=previousBase;services.close();}
  // Password reset revokes every existing session without weakening MFA.
  await assert.rejects(runtimePool.query('SELECT payload FROM mail_outbox LIMIT 1'),/permission denied/);
@@ -215,6 +215,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await other.call('/account/password-reset/request','POST',{email},202);
  const reset=await tokenFor(email,'password_reset'),newPassword='replacement-integration-password';
  await other.call('/account/password-reset','POST',{token:reset,password:newPassword});
+ assert.equal((await one(pool,"SELECT count(*)::int n FROM transfer_plans WHERE owner_id=$1 AND state='cancelled' AND cadence='daily'",[m.id])).n,1);
  await other.call('/account/password-reset','POST',{token:reset,password:newPassword},400);
  await member.call('/finance','GET',undefined,401);
  member.cookie='';member.csrf='';

@@ -52,3 +52,8 @@ main[tabindex="-1"]:focus{outline:none}
 .directory .form{display:flex;gap:8px}
 .directory .form:first-child{flex:1 1 260px}
 .directory input{width:100%;min-width:0}
+.invoice-qr{display:block;width:min(100%,210px);margin:18px auto 4px;border:1px solid #dce5e9;border-radius:12px}
+.pocket progress{width:100%;accent-color:#087f71;height:12px}
+.pocket .list-row{padding-top:0}
+.doc .list-row{flex-wrap:wrap}
+.doc .list-row .text-body{min-width:0;overflow-wrap:anywhere}
