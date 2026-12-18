@@ -9,7 +9,7 @@ const bounds=[[1,3650],[0,3649],[1,3650],[1,365],[1,3650],[1,365],[1,10000]];
 export async function fresh(db,req,permission){
  const actor=req.session.id;
  await consumeMfa(db,actor,req.body.code,req.body.password);
- if(!await one(db,`SELECT u.id FROM users u JOIN staff_assignments a ON a.user_id=u.id JOIN staff_roles r ON r.id=a.role_id JOIN staff_role_permissions p ON p.role_id=r.id
+ if(!await one(db,`SELECT u.id FROM users u JOIN staff_assignments a ON a.user_id=u.id JOIN staff_roles r ON r.id=a.role_id JOIN effective_permissions p ON p.role_id=r.id
  WHERE u.id=$1 AND u.role='admin' AND u.status='verified' AND u.email_verified_at IS NOT NULL AND a.active AND r.active AND p.permission=$2`,[actor,permission]))throw httpError(403,'Permission no longer active');
  return actor;
 }
@@ -186,7 +186,7 @@ export async function runAssurance(){
  });
  const staff=await tx(async db=>{
   const h=await one(db,'SELECT staff_reviews_due FROM assurance_health');if(!h.staff_reviews_due)return 0;
-  const recipients=(await db.query(`SELECT u.id FROM users u JOIN staff_assignments a ON a.user_id=u.id JOIN staff_roles r ON r.id=a.role_id JOIN staff_role_permissions p ON p.role_id=r.id WHERE u.role='admin' AND u.status='verified' AND u.email_verified_at IS NOT NULL AND u.mfa_secret IS NOT NULL AND NOT u.mfa_recovery_required AND a.active AND r.active AND p.permission='access.review' ORDER BY u.id`)).rows;
+  const recipients=(await db.query(`SELECT u.id FROM users u JOIN staff_assignments a ON a.user_id=u.id JOIN staff_roles r ON r.id=a.role_id JOIN effective_permissions p ON p.role_id=r.id WHERE u.role='admin' AND u.status='verified' AND u.email_verified_at IS NOT NULL AND u.mfa_secret IS NOT NULL AND NOT u.mfa_recovery_required AND a.active AND r.active AND p.permission='access.review' ORDER BY u.id`)).rows;
   let n=0;for(const r of recipients){
    const inserted=await one(db,"INSERT INTO access_review_notices(week_start,recipient_id) VALUES(date_trunc('week',now() AT TIME ZONE 'UTC')::date,$1) ON CONFLICT DO NOTHING RETURNING recipient_id",[r.id]);if(!inserted)continue;
    await alert(db,r.id,'Staff access review due','One or more staff permissions require independent review. Open Access reviews.','assurance');n++;

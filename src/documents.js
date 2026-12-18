@@ -29,9 +29,9 @@ async function scan(buffer){
   socket.on('data',b=>{output+=b.toString();if(output.length>4096)return end('quarantined');if(output.includes('\0')||output.includes('\n'))end(/: OK[\0\n]/.test(output)?'clean':/ FOUND[\0\n]/.test(output)?'infected':'quarantined');});
  });
 }
-const reqsQuery=`SELECT r.*,t.id AS ticket_id,t.status,t.reason_snapshot,t.note,u.id AS upload_id,u.filename,u.scan_status,u.payload_purged_at,u.created_at AS submitted_at,COALESCE((SELECT stage<>'current' FROM member_review_schedule WHERE user_id=$1),true) OR NOT member_compliance_ready($1) AS renewal_allowed FROM verification_requirements r LEFT JOIN LATERAL (SELECT * FROM uploads WHERE requirement_id=r.id AND user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) u ON true LEFT JOIN tickets t ON t.upload_id=u.id WHERE r.active ORDER BY r.sort_order,r.title`;
+const reqsQuery=`SELECT r.*,l.expires_at,t.id AS ticket_id,t.status,t.reason_snapshot,t.note,u.id AS upload_id,u.filename,u.scan_status,u.payload_purged_at,u.created_at AS submitted_at,COALESCE((SELECT stage<>'current' FROM member_review_schedule WHERE user_id=$1),true) OR NOT member_compliance_ready($1) OR COALESCE(l.warn_at<=now(),false) AS renewal_allowed FROM verification_requirements r LEFT JOIN document_deadlines l ON l.user_id=$1 AND l.requirement_id=r.id LEFT JOIN LATERAL (SELECT * FROM uploads WHERE requirement_id=r.id AND user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) u ON true LEFT JOIN tickets t ON t.upload_id=u.id WHERE r.active ORDER BY r.sort_order,r.title`;
 export async function verifiedRequirements(db,id){
- const row=await one(db,`SELECT NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS (SELECT 1 FROM uploads u JOIN tickets t ON t.upload_id=u.id WHERE u.user_id=$1 AND u.requirement_id=r.id AND t.status='approved' AND u.scan_status='clean')) AS ok`,[id]);
+ const row=await one(db,`SELECT current_documents($1) AND NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS (SELECT 1 FROM uploads u JOIN tickets t ON t.upload_id=u.id WHERE u.user_id=$1 AND u.requirement_id=r.id AND t.status='approved' AND u.scan_status='clean')) AS ok`,[id]);
  return row.ok;
 }
 export function documentRoutes(app,uploadLimiter){
@@ -49,7 +49,7 @@ export function documentRoutes(app,uploadLimiter){
    await db.query('SELECT pg_advisory_xact_lock_shared(702001)');
    const latest=await one(db,'SELECT t.status FROM tickets t JOIN uploads u ON u.id=t.upload_id WHERE u.user_id=$1 AND u.requirement_id=$2 ORDER BY u.created_at DESC LIMIT 1',[req.session.id,requirement]);
    if(latest?.status==='pending')throw httpError(409,'A document for this requirement is already pending');
-   if(latest?.status==='approved'&&!(await one(db,"SELECT (stage<>'current' OR NOT member_compliance_ready($1)) AS allowed FROM member_review_schedule WHERE user_id=$1",[req.session.id]))?.allowed)throw httpError(409,'Approved document may be renewed during verification or reassessment');
+   if(latest?.status==='approved'&&!(await one(db,"SELECT (stage<>'current' OR NOT member_compliance_ready($1) OR EXISTS(SELECT FROM document_deadlines WHERE user_id=$1 AND requirement_id=$2 AND warn_at<=now())) AS allowed FROM member_review_schedule WHERE user_id=$1",[req.session.id,requirement]))?.allowed)throw httpError(409,'Approved document may be renewed during verification or reassessment');
    const r=await one(db,'SELECT * FROM verification_requirements WHERE id=$1 AND active FOR SHARE',[requirement]);
    if(!r||!r.allowed_mimes.includes(mime)||file.size>r.max_bytes)throw httpError(400,'Requirement changed; refresh and retry');
    await db.query('INSERT INTO uploads(id,user_id,requirement_id,filename,mime,byte_size,sha256,encrypted_data,scan_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,req.session.id,requirement,filename,mime,file.size,hash(file.buffer),seal(file.buffer,'upload:'+id),status]);
@@ -106,9 +106,12 @@ export function documentRoutes(app,uploadLimiter){
  app.post('/api/admin/requirements',permit('configuration.manage'),async(req,res)=>{
   const {id,title,description,allowed_mimes,max_bytes,required,active,sort_order}=req.body;
   if(!Array.isArray(allowed_mimes)||!allowed_mimes.length||allowed_mimes.some(x=>!mimeExtensions[x])||!Number.isInteger(max_bytes)||max_bytes<1||max_bytes>10485760||typeof required!=='boolean'||typeof active!=='boolean'||!Number.isInteger(sort_order))throw httpError(400,'Invalid requirement settings');
-  const args=[requiredText(title,150),requiredText(description||'',2000,0),[...new Set(allowed_mimes)],max_bytes,required,active,sort_order];
+  const days=req.body.valid_days??null;
+  if(days!==null&&(!Number.isInteger(days)||days<1||days>3650))throw httpError(400,'Invalid validity period');
+  const args=[requiredText(title,150),requiredText(description||'',2000,0),[...new Set(allowed_mimes)],max_bytes,required,active,sort_order,days];
   const r=await tx(async db=>{
-   const r=id?await one(db,'UPDATE verification_requirements SET title=$1,description=$2,allowed_mimes=$3,max_bytes=$4,required=$5,active=$6,sort_order=$7 WHERE id=$8 RETURNING id',[...args,uuid(id)]):await one(db,'INSERT INTO verification_requirements(title,description,allowed_mimes,max_bytes,required,active,sort_order) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id',args);
+   await db.query('SELECT pg_advisory_xact_lock(702001)');
+   const r=id?await one(db,'UPDATE verification_requirements SET title=$1,description=$2,allowed_mimes=$3,max_bytes=$4,required=$5,active=$6,sort_order=$7,valid_days=$8 WHERE id=$9 RETURNING id',[...args,uuid(id)]):await one(db,'INSERT INTO verification_requirements(title,description,allowed_mimes,max_bytes,required,active,sort_order,valid_days) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',args);
    if(!r)throw httpError(404,'Requirement not found');await audit(db,req.session.id,'requirement.saved',r.id);return r;
   });res.json(r);
  });

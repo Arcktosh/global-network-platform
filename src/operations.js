@@ -6,7 +6,7 @@ import {auth,permit} from './auth.js';
 import {httpError,requiredText,uuid} from './security.js';
 export function operationsRoutes(app){
  app.get('/api/branding',async(req,res)=>{
- const b=await one(pool,'SELECT display_name,member_label,default_locale,(logo_png IS NOT NULL) AS has_logo FROM platform_brand WHERE id');
+ const b=await one(pool,'SELECT p.display_name,p.member_label,p.default_locale,(p.logo_png IS NOT NULL) AS has_logo,o.legal_name,o.contact,o.theme FROM platform_brand p LEFT JOIN organizations o ON o.id=p.org_id WHERE p.id');
  res.json({...b,locales:(await pool.query('SELECT code,label FROM platform_locales WHERE active ORDER BY label')).rows});
  });
  app.get('/api/branding/logo',async(req,res)=>{

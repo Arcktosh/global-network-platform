@@ -39,10 +39,10 @@ export function internalRoutes(app,limit,transferLimit){
     LEFT JOIN beneficiaries b ON b.id=j.beneficiary_id LEFT JOIN vendor_profiles v ON v.id=b.vendor_id
     WHERE j.kind IN ('member_transfer','member_refund','account_transfer','vault_to_payment','payment_to_vault') AND (d.user_id=$1 OR c.user_id=$1)
     ORDER BY j.created_at DESC,j.id DESC LIMIT 100`,[id]),
-   one(pool,"SELECT (SELECT value FROM settings WHERE key='funds_paused') AS paused,terms_current($1) AS accepted,member_compliance_ready($1) AS verified",[id])
+   one(pool,"SELECT (SELECT value FROM settings WHERE key='funds_paused') AS paused,terms_current($1) AS accepted,member_compliance_ready($1) AS verified,(SELECT mode FROM spend_holds WHERE member_id=$1 AND released_at IS NULL) restriction",[id])
   ]);
   res.json({named:named.rows,balances:balances.rows,people:people.rows,history:history.rows,
-   enabled:config.internal&&policy.paused===false&&policy.accepted&&policy.verified&&req.session.mfa_enabled,accepted:policy.accepted});
+   restriction:policy.restriction,enabled:policy.restriction!=='frozen'&&config.internal&&policy.paused===false&&policy.accepted&&policy.verified&&req.session.mfa_enabled,accepted:policy.accepted});
  });
  app.post('/api/payments/accounts',auth,memberOnly,limit,async(req,res)=>{
   const user=req.session.id,label=requiredText(req.body.label,48);
@@ -106,7 +106,7 @@ export function internalRoutes(app,limit,transferLimit){
   const fingerprint=hash(JSON.stringify(['internal',asset,amount,from,to,payee]));
   res.json(await runCommand(req,fingerprint,async(db,id,key)=>{
    const route=await prepare(db,{id,asset,from,to,payee,recipient:link?.recipient});
-   return execute(db,route,amount,'internal:'+id+':'+key);
+   return execute(db,route,amount,'internal:'+id+':'+key,b.fee);
   },{internal:true,recipient:link?.recipient}));
  });
  app.get('/api/admin/internal-report',permit('finance.read'),async(req,res)=>{
@@ -115,7 +115,7 @@ export function internalRoutes(app,limit,transferLimit){
   if(to<from||Date.parse(to)-Date.parse(from)>365*86400000)throw httpError(400,'Choose up to 366 days');
   const {rows}=await pool.query(`SELECT a.symbol,a.network,a.scale,CASE WHEN j.kind='member_refund' THEN 'member_refund' WHEN b.vendor_id IS NOT NULL THEN 'vendor_payment' ELSE j.kind END activity,
    count(*)::int n,sum(j.amount)::text total FROM journal j JOIN assets a ON a.id=j.asset_id LEFT JOIN beneficiaries b ON b.id=j.beneficiary_id
-   WHERE j.kind IN ('member_transfer','member_refund','account_transfer','vault_to_payment','payment_to_vault') AND j.created_at>=$1 AND j.created_at<$2 GROUP BY 1,2,3,4 ORDER BY 1,2,4`,
+   WHERE j.kind IN ('member_transfer','member_refund','transfer_fee','account_transfer','vault_to_payment','payment_to_vault') AND j.created_at>=$1 AND j.created_at<$2 GROUP BY 1,2,3,4 ORDER BY 1,2,4`,
    [new Date(from),new Date(Date.parse(to)+86400000)]);
   if(req.query.format==='csv')return sendCsv(res,'internal-transfers.csv',['asset','network','scale','activity','count','atomic_volume'],rows.map(x=>[x.symbol,x.network,x.scale,x.activity,x.n,x.total]));
   res.json(rows);
@@ -139,9 +139,10 @@ export async function prepare(db,{id,asset,from,to,payee,recipient}){
  return {id,asset,payee,recipient,debit,credit,kind};
 }
 
-export async function execute(db,{id,asset,payee,recipient,debit,credit,kind,refund},amount,reference){
- const p=await enforceLimits(db,id,asset,amount);
- const j=await post(db,{asset,debit,credit,kind,amount,actor:id,reference,beneficiary:payee,refund});
+export async function execute(db,{id,asset,payee,recipient,debit,credit,kind,refund},amount,reference,fee='0'){
+ if(payee&&typeof fee!=='string')throw httpError(400,'Review the fee before paying');
+ const p=await enforceLimits(db,id,asset,amount,false,payee?fee:null);
+ const j=await post(db,{asset,debit,credit,kind,amount,actor:id,reference,beneficiary:payee,refund,fee:payee?fee:'0'});
  if(recipient){
   const stats=await one(db,`SELECT count(*)::int n,
    (SELECT changed_at>now()-interval '3 days' FROM beneficiaries WHERE id=$3) recent
@@ -154,7 +155,7 @@ export async function execute(db,{id,asset,payee,recipient,debit,credit,kind,ref
   if(score)await db.query('INSERT INTO payment_signals(payment_id,score,factors) VALUES($1,$2,$3)',[j.id,score,factors]);
   await alert(db,recipient,refund?'Refund received':'Payment received','Your main payment account was credited.','funds');
  }
- await audit(db,id,'finance.'+kind,j.id,{asset,amount,beneficiary:payee,refund});
+ await audit(db,id,'finance.'+kind,j.id,{asset,amount,beneficiary:payee,refund,fee:payee?fee:'0'});
  await alert(db,id,refund?'Refund sent':'Transfer completed','See Payment accounts for the receipt.','funds');
- return {id:j.id,status:'completed'};
+ return {id:j.id,status:'completed',fee:payee?fee:'0'};
 }

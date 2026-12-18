@@ -119,3 +119,16 @@ GRANT INSERT ON plan_results TO gnp_runtime;
 GRANT INSERT(id,vendor_id,payer_id,beneficiary_id,asset_id,amount,description,expires_at),UPDATE(posting,cancelled_at) ON vendor_invoices TO gnp_runtime;
 GRANT INSERT(payment_id,reason),UPDATE(reviewer,decision,closed_at) ON payment_cases TO gnp_runtime;
 GRANT INSERT(payment_id,score,factors),UPDATE(reviewer,note,reviewed_at) ON payment_signals TO gnp_runtime;
+
+-- Phase 10. Keep direct role grants, posted fees and published prices immutable.
+GRANT SELECT ON rate_quotes,current_rates,spend_holds,pay_batches,pay_items,catalog_items,document_deadlines,renewal_notifications,organizations,notice_templates,role_parents,effective_permissions TO gnp_runtime;
+GRANT EXECUTE ON FUNCTION compose_role(text,uuid,uuid) TO gnp_runtime;
+GRANT INSERT(symbol,network,scale,min_confirmations,active) ON assets TO gnp_runtime;
+GRANT INSERT(transfer_fee) ON finance_policy_changes TO gnp_runtime;
+GRANT INSERT(authorized_fee) ON transfer_plans TO gnp_runtime;
+GRANT INSERT ON rate_quotes,pay_batches,pay_items,renewal_notifications,organizations TO gnp_runtime;
+GRANT INSERT(member_id,mode,reason,placed_by),UPDATE(released_by,released_at,release_note) ON spend_holds TO gnp_runtime;
+GRANT INSERT(vendor_id,asset_id,title,description,price),UPDATE(retired_at) ON catalog_items TO gnp_runtime;
+GRANT INSERT(item_id,quantity) ON vendor_invoices TO gnp_runtime;
+GRANT UPDATE(org_id) ON platform_brand TO gnp_runtime;
+GRANT INSERT,UPDATE ON notice_templates TO gnp_runtime;

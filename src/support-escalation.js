@@ -10,7 +10,7 @@ export async function escalateDue(){
    if(!t)return false;
    // Alert all active owners plus valid assignee; if no active assignee, route to support queue.
    const staff=(await db.query(`SELECT DISTINCT u.id,r.code FROM users u JOIN staff_assignments a ON a.user_id=u.id AND a.active
-   JOIN staff_roles r ON r.id=a.role_id AND r.active JOIN staff_role_permissions p ON p.role_id=r.id AND p.permission='support.manage'
+   JOIN staff_roles r ON r.id=a.role_id AND r.active JOIN effective_permissions p ON p.role_id=r.id AND p.permission='support.manage'
    WHERE u.role='admin' AND u.status='verified' AND u.mfa_secret IS NOT NULL AND NOT u.mfa_recovery_required`)).rows;
    const hasAssignee=staff.some(s=>s.id===t.assigned_to);
    const recipients=staff.filter(s=>s.code==='owner'||!hasAssignee||s.id===t.assigned_to);

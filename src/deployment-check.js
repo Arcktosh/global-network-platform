@@ -9,6 +9,9 @@ export async function checkRole(db,role){
   rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
   OR pg_is_in_recovery() OR has_schema_privilege('public','CREATE')
   OR has_column_privilege('accounts','balance','UPDATE')
+  OR has_column_privilege('transfer_plans','authorized_fee','UPDATE')
+  OR has_column_privilege('finance_policy_changes','transfer_fee','UPDATE')
+  OR has_column_privilege('catalog_items','price','UPDATE')
   OR has_table_privilege('journal','DELETE,UPDATE,TRUNCATE')
   OR has_table_privilege('schema_migrations','INSERT,UPDATE,DELETE,TRUNCATE')
   OR has_table_privilege('monitor_rules','INSERT,UPDATE,DELETE,TRUNCATE')

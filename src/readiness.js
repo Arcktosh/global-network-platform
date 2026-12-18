@@ -20,5 +20,6 @@ export async function assertReady(db){
  if((await db.query('SELECT operations_stale FROM worker_health')).rowCount!==1)throw Error('Missing worker policy');
  await db.query('SELECT metric FROM monitor_rules LIMIT 0');
  await db.query('SELECT id FROM payment_accounts LIMIT 0');
+ await db.query('SELECT id FROM pay_batches LIMIT 0');
  await db.query('SELECT id FROM transfer_plans LIMIT 0');
 }

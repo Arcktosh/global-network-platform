@@ -57,3 +57,9 @@ main[tabindex="-1"]:focus{outline:none}
 .pocket .list-row{padding-top:0}
 .doc .list-row{flex-wrap:wrap}
 .doc .list-row .text-body{min-width:0;overflow-wrap:anywhere}
+:root[data-theme=forest]{--accent:#27643d;--nav:#132e24;--teal:#8bda93}
+:root[data-theme=plum]{--accent:#764078;--nav:#2f193e;--teal:#e0a9f2}
+.brand small{overflow-wrap:anywhere}
+.trend{display:grid;grid-template-columns:auto minmax(36px,1fr) minmax(0,1fr);gap:12px;align-items:center;font-size:.88rem;padding:8px 0;font-variant-numeric:tabular-nums}
+.trend progress{width:100%;accent-color:var(--accent)}
+.trend span{text-align:right;overflow-wrap:anywhere}

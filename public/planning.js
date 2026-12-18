@@ -4,7 +4,7 @@ export function planning({api,e,card,header,row,chip,input,form,hidden,option,se
  const detail=(title,content,open=false)=>'<details class="doc" '+(open?'open':'')+'><summary>'+e(title)+'</summary>'+content+'</details>';
  const assetLabel=a=>a.symbol+' · '+a.network;
  const amount=(x,v=x.amount)=>money(v,x.scale)+' '+assetLabel(x);
- const assets=list=>select('Asset','asset',list.map(a=>'<option data-scale="'+a.scale+'" value="'+e(a.id)+'">'+e(assetLabel(a))+'</option>').join(''));
+ const assets=list=>select('Asset','asset',list.map(a=>'<option data-fee="'+e(a.transfer_fee)+'" data-scale="'+a.scale+'" value="'+e(a.id)+'">'+e(assetLabel(a))+'</option>').join(''));
  const own=p=>[['payment','Main payment account'],...p.named.map(n=>[n.id,n.label])];
  const capInput=(title,key)=>input(title,key,'text','','inputmode="decimal"');
  const planKey=()=>hidden('key',crypto.randomUUID());
@@ -13,7 +13,7 @@ export function planning({api,e,card,header,row,chip,input,form,hidden,option,se
   const [data,p,f]=await Promise.all([api('/plans'),api('/payments'),api('/finance')]);
   const active=f.assets.filter(a=>a.active),enabled=active.filter(a=>a.policy_enabled);
   const accounts=[...own(p),['vault','Vault']];
-  const destinations=[...accounts,...p.people.filter(x=>x.outgoing&&x.state==='confirmed'&&(!x.business_name||x.vendor_state==='approved'))
+  const destinations=[...accounts,...p.people.filter(x=>!p.restriction&&x.outgoing&&x.state==='confirmed'&&(!x.business_name||x.vendor_state==='approved'))
    .map(x=>['pay:'+x.id,(x.business_name||x.label)+' · '+x.member_no+(x.source_account?' · '+p.named.find(n=>n.id===x.source_account)?.label:'')])];
   const rules=data.controls.map(c=>{
    const a=f.assets.find(x=>x.id===c.asset_id);
@@ -28,7 +28,7 @@ export function planning({api,e,card,header,row,chip,input,form,hidden,option,se
    '<p class="notice">Replaces settings for this account and asset. Leave a goal or both limits blank to clear them. Limits include purchases and refunds.</p>'+
    securityFields()+btn('Save controls')));
   const summary=data.plans.map(x=>detail(x.source_name+' → '+x.destination_name+' · '+x.state,
-    row((x.basis_points?x.basis_points/100+'% up to ':'')+amount(x,x.cap),x.cadence+' · '+x.completed+' of '+x.runs+(x.member_no?' · '+x.member_no:''),chip(x.state))+
+    row((x.basis_points?x.basis_points/100+'% up to ':'')+amount(x,x.cap),x.cadence+' · Fee '+money(x.authorized_fee,x.scale)+' · '+x.completed+' of '+x.runs+(x.member_no?' · '+x.member_no:''),chip(x.state))+
     (x.posting?'<p>Latest receipt · '+e(x.posting)+'</p>':'')+(x.failure?'<p class="notice">'+e(x.failure)+'</p>':'')+
     (x.state==='active'?'<p>Next payment · '+e(date(x.next_at))+'</p>'+form('plan-cancel',hidden('id',x.id)+btn('Cancel plan','secondary')):''))).join('');
   const create=p.enabled&&enabled.length?form('plan-create',planKey()+assets(enabled)+select('From','from',choices(accounts))+
@@ -62,11 +62,12 @@ export function planning({api,e,card,header,row,chip,input,form,hidden,option,se
    'An active asset and confirmed vendor connection are required.'):'';
   const invoice=x=>{
    const title=x.business_name+' · '+amount(x);
+   const fee=f.assets.find(a=>a.id===x.asset_id)?.transfer_fee||'0';
    const eligible=own(p).filter(([id])=>!x.source_account||id===x.source_account);
    let body=row(x.description,x.id,chip(x.status))+'<p>'+e(x.outgoing?'Customer '+x.payer_number:'Vendor '+x.vendor_number)+' · Due '+e(date(x.expires_at))+'</p>';
    if(x.status==='open'&&x.vendor_state==='approved'){
     body+=x.outgoing?form('plan-withdraw',hidden('id',x.id)+btn('Cancel invoice','secondary')):
-     p.enabled&&eligible.length?form('plan-pay',hidden('id',x.id)+hidden('summary',title+' · '+x.vendor_number)+planKey()+select('Pay from','from',choices(eligible))+securityFields()+btn('Review payment')):'<p>Payment unavailable.</p>';
+     p.enabled&&!p.restriction&&eligible.length?form('plan-pay',hidden('id',x.id)+hidden('fee',fee)+hidden('summary',title+' · '+x.vendor_number+' · Non-refundable fee '+money(fee,x.scale)+' · Total debit '+money(String(BigInt(x.amount)+BigInt(fee)),x.scale))+planKey()+select('Pay from','from',choices(eligible))+securityFields()+btn('Review payment')):'<p>Payment unavailable.</p>';
     body+='<img loading="lazy" class="invoice-qr" src="/api/billing/'+e(x.id)+'/qr" alt="Invoice QR code"><p>Scan to review this invoice. Only the designated payer can authorize payment.</p>';
    }
    if(x.posting)body+='<p>Receipt · '+e(x.posting)+'</p>';
@@ -117,15 +118,17 @@ export function planning({api,e,card,header,row,chip,input,form,hidden,option,se
    case 'plan-create':{
     const pay=d.destination.startsWith('pay:');
     const start=new Date(d.start+'Z').toISOString();
+    const fee=pay?selected('asset').dataset.fee:'0';
+    const cost=pay?' + non-refundable fee '+money(fee,Number(selected('asset').dataset.scale))+' per payment':'';
     const terms=(d.percent?d.percent+'% up to ':'')+d.cap+' '+selected('asset').text+' from '+selected('from').text+' to '+selected('destination').text;
-    if(!confirm('Authorize '+terms+' · '+d.cadence+' × '+d.runs+' starting '+start+'? Future runs debit automatically.'))return false;
+    if(!confirm('Authorize '+terms+cost+' · '+d.cadence+' × '+d.runs+' starting '+start+'? Future runs debit automatically.'))return false;
     return post('/plans',{...proof,asset:d.asset,from:d.from,to:pay?'payment':d.destination,beneficiary:pay?d.destination.slice(4):null,
-     cap:convert(d.cap),basis_points:d.percent?Number(units(d.percent,2)):null,cadence:d.cadence,runs:Number(d.runs),start});
+     fee,cap:convert(d.cap),basis_points:d.percent?Number(units(d.percent,2)):null,cadence:d.cadence,runs:Number(d.runs),start});
    }
    case 'plan-cancel':return confirm('Cancel all future payments in this plan?')?post('/plans/'+d.id+'/cancel',{}):false;
    case 'plan-issue':return post('/billing',{...d,amount:convert(d.amount),days:Number(d.days)});
    case 'plan-withdraw':return confirm('Cancel this invoice?')?post('/billing/'+d.id+'/cancel',{}):false;
-   case 'plan-pay':return confirm('Pay '+d.summary+' from '+selected('from').text+' now?')?post('/billing/'+d.id+'/pay',{...proof,from:d.from}):false;
+   case 'plan-pay':return confirm('Pay '+d.summary+' from '+selected('from').text+' now?')?post('/billing/'+d.id+'/pay',{...proof,from:d.from,fee:d.fee}):false;
    case 'plan-refund':return confirm('Refund the original payer from your main payment account? '+d.summary)?post('/billing/'+d.id+'/refund',proof):false;
    case 'plan-dispute':return post('/billing/'+d.id+'/dispute',{reason:d.reason});
    case 'plan-review':return post('/admin/payment-review/'+d.id,d);

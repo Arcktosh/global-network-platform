@@ -13,5 +13,11 @@ export async function securityNotice(db,user,subject,body){
 }
 export async function notificationEmail(db,user,kind){
  const {rows:[r]}=await db.query(`SELECT u.email,COALESCE(p.email_enabled,t.default_enabled) AS enabled FROM users u JOIN notification_types t ON t.code=$2 AND t.active LEFT JOIN notification_preferences p ON p.user_id=u.id AND p.kind=t.code WHERE u.id=$1 AND u.email_verified_at IS NOT NULL AND u.status<>'suspended'`,[user,kind]);
- if(r?.enabled)await enqueueMail(db,{user,recipient:r.email,kind:'notice',notificationKind:kind,subject:'Global Network: account update',body:'You have a new '+kind+' notification in your Global Network account. Sign in directly at '+config.origin+' to review it.'});
+ if(!r?.enabled)return;
+ const {rows:[t]}=await db.query('SELECT p.display_name,n.subject,n.body FROM platform_brand p LEFT JOIN notice_templates n ON n.kind=$1',[kind]);
+ const brand=t.display_name.replace(/[\r\n]/g,' ');
+ const render=value=>value.replaceAll('{brand}',()=>brand).replaceAll('{kind}',()=>kind);
+ const subject=render(t.subject||'{brand}: account update');
+ const body=render(t.body||'You have a new {kind} notification in your {brand} account.')+' Sign in directly at '+config.origin+' to review it.';
+ await enqueueMail(db,{user,recipient:r.email,kind:'notice',notificationKind:kind,subject,body});
 }

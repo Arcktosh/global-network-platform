@@ -205,7 +205,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const previousBase=base;
  base='http://127.0.0.1:'+services.address().port;
  try{
-  await (await import('./member-services.js')).memberServices({admin,approver,adminMfa,member,m,payee:new Client(),password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool,base});
+  await (await import('./member-services.js')).memberServices({admin,approver,adminMfa,approverMfa,member,m,payee:new Client(),password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool,base});
  }finally{base=previousBase;services.close();}
  // Password reset revokes every existing session without weakening MFA.
  await assert.rejects(runtimePool.query('SELECT payload FROM mail_outbox LIMIT 1'),/permission denied/);

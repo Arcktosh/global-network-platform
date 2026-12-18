@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {notifyRenewals} from '../src/management.js';
+import {seal,hash} from '../src/security.js';
+
+export async function storeTest({payee,target,asset,member,fresh}){
+ const item=await payee.call('/store','POST',{asset:asset.id,title:'Service package',description:'Synthetic',price:'3',...await fresh(target)},201);
+ assert.equal((await member.call('/store?q=package'))[0].id,item.id);
+ await member.call('/store/'+item.id+'/retire','POST',await fresh(target),403);
+ const body={quantity:2,key:randomUUID(),price:'1'};
+ for(let i=0;i<2;i++)await member.call('/store/'+item.id+'/order','POST',body,201);
+ const invoice=(await member.call('/billing')).invoices.find(x=>x.item_id===item.id);
+ assert.equal(invoice.amount,'6');
+ await payee.call('/store/'+item.id+'/retire','POST',await fresh(target));
+ await member.call('/store/'+item.id+'/order','POST',{...body,key:randomUUID()},409);
+ await payee.call('/billing/'+invoice.id+'/cancel','POST',{});
+}
+
+export async function managementTest({admin,approver,adminMfa,approverMfa,pool,member,m,payee,personal,asset,fresh}){
+ const command=async(path,body,status=200)=>admin.call('/admin/'+path,'POST',{...body,...await fresh(adminMfa)},status);
+ const second=async(path,body)=>approver.call('/admin/'+path,'POST',{...body,...await fresh(approverMfa)});
+ const query=async(sql,args)=>(await pool.query(sql,args)).rows[0];
+ await member.call('/admin/markets','GET',undefined,403);
+ const quote=await command('assets',{symbol:'UNIT',network:'synthetic',scale:2,confirmations:1});
+ await command('rates',{base:asset.id,quote:quote.id,source:'Test source',hours:2,rate:'1.000000000000000001'});
+ assert.equal((await member.call('/portfolio')).rates[0].rate,'1.000000000000000001');
+ await pool.query('UPDATE assets SET active=false WHERE id=$1',[quote.id]);
+ const role=(await admin.call('/admin/staff')).roles;
+ const byCode=code=>role.find(x=>x.code===code).id;
+ await command('roles',{label:'Invalid',first:byCode('owner'),second:byCode('support')},409);
+ const composite=await command('roles',{label:'Support and review',first:byCode('document_reviewer'),second:byCode('support')});
+ assert.equal((await query("SELECT count(*)::int n FROM effective_permissions WHERE role_id=$1 AND permission IN ('support.manage','tickets.review')",[composite.id])).n,2);
+ const org=await command('organizations',{name:'Example',legal:'Example Corp',label:'Accounts',theme:'plum',contact:'help@example.test'});
+ await command('organizations/activate',org);
+ assert.equal((await member.call('/branding')).legal_name,'Example Corp');
+ await command('templates',{kind:'funds',subject:'{brand} update',body:'Activity on your account',intro:'{brand} notice'});
+ const policy=await query('SELECT * FROM active_finance_policies WHERE asset_id=$1',[asset.id]);
+ const revision=await command('governance/policies',{...policy,base_id:policy.id,reason:'Synthetic fee',transfer_fee:'2'},201);
+ await second('governance/policies/'+revision.id+'/decide',{decision:'approve',note:'Reviewed'});
+ const key=randomUUID(),entries=[{id:personal.id,amount:'5'}],batch={key,entries,asset:asset.id,from:'payment',fee:'2',label:'Sample payroll'};
+ const send=async(extra,status)=>member.call('/payroll','POST',{...batch,...extra,...await fresh(m)},status);
+ await send({fee:'0'},409);
+ await send({fee:null},400);
+ const number=(await member.call('/session')).user.member_no;
+ const frozen=await command('holds',{mode:'frozen',reason:'Safety review',number});
+ assert.equal((await member.call('/payments')).enabled,false);
+ await member.call('/plans','POST',{from:'payment',to:'vault',cap:'1',asset:asset.id,key:randomUUID(),cadence:'once',runs:1,start:new Date(Date.now()+3600000).toISOString(),...await fresh(m)},409);
+ await second('holds/release',{id:frozen.id,reason:'Checked'});
+ const held=await command('holds',{mode:'own_only',reason:'Review',number:(await member.call('/session')).user.member_no});
+ await send({},409);
+ await command('holds/release',{id:held.id,reason:'Self'},403);
+ await second('holds/release',{id:held.id,reason:'Clear'});
+ const receiver=await query("INSERT INTO users(email,name,password_hash) VALUES('pending-test@example.test','Pending','disabled') RETURNING id");
+ const extra=await query("INSERT INTO beneficiaries(sender,recipient,label,state,changed_at) VALUES($1,$2,'Pending','confirmed',now()) RETURNING id",[m.id,receiver.id]);
+ const totals=()=>query("SELECT (SELECT count(*) FROM journal) j,(SELECT count(*) FROM alerts) a,(SELECT count(*) FROM pay_batches) b,(SELECT count(*) FROM mail_outbox) n");
+ const before=await totals();
+ await send({entries:[...entries,{id:extra.id,amount:'4'}]},409);
+ assert.deepEqual(await totals(),before);
+ await send({},200);await send({},200);
+ assert.equal((await member.call('/payroll'))[0].fees,'2');
+ assert.equal((await payee.call('/payroll')).length,0);
+ assert.equal((await query("SELECT balance FROM accounts WHERE kind='fees' AND asset_id=$1",[asset.id])).balance,'2');
+ assert.equal((await admin.call('/admin/analytics?days=30')).amounts.find(x=>x.id===asset.id).fees,'2');
+ assert((await query("SELECT body FROM alerts WHERE user_id=$1 AND body LIKE 'Example notice%'",[m.id])));
+ const oldPlan=await query("SELECT id FROM transfer_plans WHERE owner_id=$1 AND cadence='daily' AND state='active'",[m.id]);
+ assert(oldPlan.id);
+ const rule=await command('requirements',{title:'Temporary',description:'Renewal test',required:false,active:true,max_bytes:2048,valid_days:2,sort_order:30,allowed_mimes:['application/pdf']});
+ const id=randomUUID(),data=Buffer.from('%PDF-1.4 synthetic');
+ await pool.query("INSERT INTO uploads(id,user_id,requirement_id,filename,mime,byte_size,sha256,encrypted_data,scan_status) VALUES($1,$2,$3,'test.pdf','application/pdf',$4,$5,$6,'clean')",[id,m.id,rule.id,data.length,hash(data),seal(data,'upload:'+id)]);
+ await pool.query("INSERT INTO tickets(upload_id,status,reviewed_by,reviewed_at) VALUES($1,'approved',$2,now()-interval '3 days')",[id,adminMfa.id]);
+ assert.equal(await notifyRenewals(),1);assert.equal(await notifyRenewals(),0);
+ assert((await member.call('/documents')).find(x=>x.id===rule.id).renewal_allowed);
+ await pool.query('UPDATE verification_requirements SET active=false WHERE id=$1',[rule.id]);
+}

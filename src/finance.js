@@ -11,17 +11,17 @@ export async function accounts(db,user,asset){
  const rows=(await db.query('SELECT id,kind,balance FROM accounts WHERE asset_id=$1 AND (user_id=$2 OR user_id IS NULL)',[asset,user])).rows;
  return Object.fromEntries(rows.map(r=>[r.kind,r]));
 }
-export async function post(db,{asset,debit,credit,amount,kind,reference,actor=null,beneficiary=null,refund=null}){
- return one(db,'INSERT INTO journal(asset_id,debit_id,credit_id,amount,kind,reference,actor_id,beneficiary_id,refund_of) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',[asset,debit,credit,positiveUnits(amount),kind,reference,actor,beneficiary,refund]);
+export async function post(db,{asset,debit,credit,amount,kind,reference,actor=null,beneficiary=null,refund=null,fee="0"}){
+ return one(db,'INSERT INTO journal(asset_id,debit_id,credit_id,amount,kind,reference,actor_id,beneficiary_id,refund_of,fee_amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',[asset,debit,credit,positiveUnits(amount),kind,reference,actor,beneficiary,refund,fee]);
 }
 export async function isPaused(db,lock=false){return (await one(db,"SELECT value FROM settings WHERE key='funds_paused'"+(lock?' FOR SHARE':'')))?.value!==false;}
 export async function memberEligible(db,user){
  return user.role==='member'&&user.status==='verified'&&!!user.email_verified_at&&!user.mfa_recovery_required&&!!user.mfa_secret&&(await one(db,'SELECT member_compliance_ready($1) AS ready',[user.id])).ready&&await verifiedRequirements(db,user.id)&&(await one(db,'SELECT terms_current($1) ok',[user.id])).ok;
 }
-export async function runCommand(req,fingerprint,fn,{internal=false,recipient}={}){
+export async function runCommand(req,fingerprint,fn,{internal=false,recipient,recipients=[]}={}){
  const {id}=req.session,key=uuid(req.body.key);
  return tx(async db=>{
-  await db.query('SELECT id FROM users WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[recipient?[id,recipient]:[id]]);
+  await db.query('SELECT id FROM users WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[recipient?[id,recipient]:[id,...recipients]]);
   const prior=await one(db,'SELECT fingerprint,response FROM commands WHERE user_id=$1 AND key=$2',[id,key]);
   if(prior){if(prior.fingerprint!==fingerprint)throw httpError(409,'Idempotency key already used for a different command');return prior.response;}
   await db.query('SELECT pg_advisory_xact_lock_shared(702001)');
@@ -40,7 +40,7 @@ export function financeRoutes(app,financialLimiter){
   const user=await one(pool,'SELECT id,role,status,mfa_secret,email_verified_at,mfa_recovery_required FROM users WHERE id=$1',[id]);
   const rows=(await pool.query(`SELECT a.id,a.symbol,a.network,a.scale,a.active,
     COALESCE(v.balance,0)::text AS vault,COALESCE(p.balance,0)::text AS payment,COALESCE(h.balance,0)::text AS hold,
-    d.address,COALESCE(fp.enabled,false) AS policy_enabled FROM assets a LEFT JOIN active_finance_policies fp ON fp.asset_id=a.id LEFT JOIN accounts v ON v.asset_id=a.id AND v.user_id=$1 AND v.kind='vault'
+    d.address,COALESCE(fp.transfer_fee,0)::text transfer_fee,COALESCE(fp.enabled,false) AS policy_enabled FROM assets a LEFT JOIN active_finance_policies fp ON fp.asset_id=a.id LEFT JOIN accounts v ON v.asset_id=a.id AND v.user_id=$1 AND v.kind='vault'
     LEFT JOIN accounts p ON p.asset_id=a.id AND p.user_id=$1 AND p.kind='payment'
     LEFT JOIN accounts h ON h.asset_id=a.id AND h.user_id=$1 AND h.kind='hold'
     LEFT JOIN deposit_addresses d ON d.asset_id=a.id AND d.user_id=$1 WHERE a.active OR v.id IS NOT NULL ORDER BY a.symbol,a.network`,[id])).rows;
@@ -111,7 +111,7 @@ export function gatewayRoutes(app,raw,limiter){
  });
  app.get('/gateway/v1/orders',limiter,gatewayAuth,async(req,res)=>{
   if(await isPaused(pool))return res.json([]);
-  res.json((await pool.query(`SELECT o.id,o.amount::text,o.destination,a.symbol,a.network,a.scale FROM orders o JOIN assets a ON a.id=o.asset_id JOIN users u ON u.id=o.user_id JOIN finance_order_reviews r ON r.order_id=o.id AND r.state IN ('automatic','approved') JOIN active_finance_policies p ON p.asset_id=a.id AND p.enabled AND o.amount<=p.purchase_max WHERE o.status='queued' AND a.active AND u.status='verified' AND u.email_verified_at IS NOT NULL AND NOT u.mfa_recovery_required AND u.mfa_secret IS NOT NULL AND member_compliance_ready(u.id) AND terms_current(u.id) AND NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS(SELECT 1 FROM uploads x JOIN tickets t ON t.upload_id=x.id WHERE x.user_id=u.id AND x.requirement_id=r.id AND t.status='approved' AND x.scan_status='clean')) ORDER BY o.created_at LIMIT 200`)).rows);
+  res.json((await pool.query(`SELECT o.id,o.amount::text,o.destination,a.symbol,a.network,a.scale FROM orders o JOIN assets a ON a.id=o.asset_id JOIN users u ON u.id=o.user_id JOIN finance_order_reviews r ON r.order_id=o.id AND r.state IN ('automatic','approved') JOIN active_finance_policies p ON p.asset_id=a.id AND p.enabled AND o.amount<=p.purchase_max WHERE o.status='queued' AND NOT EXISTS(SELECT FROM spend_holds h WHERE h.member_id=u.id AND h.released_at IS NULL) AND a.active AND u.status='verified' AND u.email_verified_at IS NOT NULL AND NOT u.mfa_recovery_required AND u.mfa_secret IS NOT NULL AND member_compliance_ready(u.id) AND terms_current(u.id) AND NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS(SELECT 1 FROM uploads x JOIN tickets t ON t.upload_id=x.id WHERE x.user_id=u.id AND x.requirement_id=r.id AND t.status='approved' AND x.scan_status='clean')) ORDER BY o.created_at LIMIT 200`)).rows);
  });
  app.post('/gateway/v1/events',limiter,raw,gatewayAuth,async(req,res)=>{
   let event;try{event=JSON.parse(req.rawGatewayBody.toString())}catch{throw httpError(400,'Invalid JSON')}
