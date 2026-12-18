@@ -22,7 +22,7 @@ If spending may be compromised, use **Freeze spending** in a signed-in member se
 
 ## Upgrade and verification
 
-Use the [maintenance and recovery guide](PHASE7.md). Keep payments paused and the gateway disabled. Back up first, stop the web and operations services, apply migration 013 and reapply restricted grants as the migration owner. The release job runs these steps through src/release-db.js. Check readiness and deploy both services at the same version. Existing balances, invoice lines, staff holds and schedules are unchanged by migration.
+Use the [maintenance and recovery guide](PHASE7.md). Keep payments paused and the gateway disabled. Back up first, stop the web and operations services, apply migration 013 and reapply restricted grants as the migration owner. The release job runs these steps through dist/src/release-db.js. Check readiness and deploy both services at the same version. Existing balances, invoice lines, staff holds and schedules are unchanged by migration.
 
 Rehearse a freeze on synthetic accounts. Verify that no debit posts, the member sees an alert, and a second session loses access. Check expired requests and competing reviewers. Confirm an independent staff hold survives release. Restore verification checks release evidence and active plans. During disaster recovery, reconcile freezes and staff decisions made after the backup against protected records before considering any financial restart. Never downgrade by dropping the guard with active freezes.
 

@@ -19,11 +19,12 @@ See [OPERATIONS.md](OPERATIONS.md) for the upgrade procedure, role-separated adm
 
 ## Local setup
 
-Requires Node.js 22+ (24 recommended), PostgreSQL 16/17 or later, and ClamAV for real document scanning.
+Requires Node.js 24 (also supports 22.17+ on the 22.x line or 26+), PostgreSQL 16/17 or later, and ClamAV for real document scanning.
 
 ```bash
 cp .env.example .env
 npm ci --ignore-scripts
+npm run build
 # Generate a random key, paste the result into DATA_KEY in .env
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 # Set DATABASE_URL to an existing empty PostgreSQL database.
@@ -50,13 +51,23 @@ For a local synthetic document-only demonstration, set `ALLOW_UNSCANNED_DEMO=tru
 - Keep `ENABLE_GATEWAY=false` and `settings.funds_paused=true` until all live acceptance gates are met. Resuming after an emergency pause is deliberately not available in the back office.
 - In-app alerts and opt-in email notifications are supported by the optional separate SMTP worker. Email verification, password reset, MFA recovery codes and session revocation are implemented. SMS, mailbox bounce handling, offline identity recovery, external withdrawals, refunds, chargebacks and provider-specific chain/reorg handling are not implemented.
 
+## TypeScript build
+
+Run `npm ci --ignore-scripts` at the repository root. This installs the locked compiler and browser test dependencies. Use `npm run typecheck` for strict checks without emitting files. Use `npm run build` after changing code, SQL or static assets and before running migrations, workers, restore drills or the server. Build in a separate checkout from any running service because the build replaces `dist/`.
+
+The server, web client, service worker, Node utilities and tests are TypeScript. Relative imports use the emitted `.js` extension for Node ESM and native browser modules. The service worker uses its own Web Worker library configuration and emits a classic script. The build copies migration SQL byte for byte and stages HTML and CSS beside the compiled client. Only `dist/public/` is served.
+
+The two-stage Docker build compiles in a builder and copies the compiled application, public assets and SQL into the restricted image. Development packages, TypeScript sources and tests stay out of the runtime image. Compose and maintenance commands use the same compiled entry points. This conversion requires no new database migration.
+
 ## Tests
 
 ```bash
-npm test
+npm test  # runs a clean build first
 # Integration creates synthetic data and changes settings; use a DISPOSABLE database only.
 TEST_DATABASE_URL=postgres://user:password@localhost:5432/gnp_test npm test
 ```
+
+After integration on the same disposable cluster, run `CONFIRM_DISPOSABLE_BROWSER=YES npm run test:browser` with the same TEST_DATABASE_URL. See [PHASE7.md](PHASE7.md) for prerequisites.
 
 CI provisions PostgreSQL 17 and runs unit/integration tests plus dependency audit. The integration uses an intentionally synthetic ClamAV response and signed synthetic provider events; it does not validate a real chain, custody provider, actual malware detection or regulatory requirements.
 

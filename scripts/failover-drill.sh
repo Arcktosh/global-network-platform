@@ -52,5 +52,5 @@ pg_ctl -D "$work/replica" -w promote
 [[ $(sql 'SELECT integrity_exceptions FROM governance_health') == 0 ]]
 sql 'INSERT INTO drill_marker VALUES (2)'
 export DATA_KEY=$(node -e "console.log(Buffer.alloc(32,5).toString('base64'))")
-DATABASE_URL="postgres://gnp_runtime@localhost:$PGPORT/postgres?host=$work" node scripts/recovery-smoke.mjs
+DATABASE_URL="postgres://gnp_runtime@localhost:$PGPORT/postgres?host=$work" node dist/scripts/recovery-smoke.js
 echo "Planned switchover and application checks completed in $((SECONDS-started)) seconds"

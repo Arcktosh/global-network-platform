@@ -30,28 +30,28 @@ services:
     <<: *service
     profiles: ["jobs"]
     env_file: deploy/migrate.env
-    command: ["node","src/migrate.js"]
+    command: ["node","dist/src/migrate.js"]
     healthcheck:
       disable: true
   operations:
     <<: *service
     profiles: ["jobs"]
     env_file: deploy/operations.env
-    command: ["node","src/operations-worker.js"]
+    command: ["node","dist/src/operations-worker.js"]
     healthcheck:
       disable: true
   monitor:
     <<: *service
     profiles: ["jobs"]
     env_file: deploy/monitor.env
-    command: ["node","src/monitor.js"]
+    command: ["node","dist/src/monitor.js"]
     healthcheck:
       disable: true
   mail:
     <<: *service
     profiles: ["mail"]
     env_file: deploy/mail.env
-    command: ["node","src/mail-worker.js"]
+    command: ["node","dist/src/mail-worker.js"]
     healthcheck:
       disable: true
     restart: unless-stopped

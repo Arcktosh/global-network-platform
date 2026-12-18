@@ -16,9 +16,9 @@ compose config --quiet
 compose build web
 if [[ ${1:-} == --build-only ]]; then echo "Built gnp-platform:$GNP_IMAGE_TAG"; exit 0; fi
 [[ $# == 0 ]] || { echo 'Usage: bash scripts/release.sh [--build-only]' >&2; exit 1; }
-compose run --rm --no-deps migrate node src/release-db.js
+compose run --rm --no-deps migrate node dist/src/release-db.js
 for service in web operations monitor; do
-  compose run --rm --no-deps "$service" node src/deployment-check.js "$service"
+  compose run --rm --no-deps "$service" node dist/src/deployment-check.js "$service"
 done
 # Keep the local tag used by existing maintenance timers on the previous image
 # until the newly created container passes the HTTP readiness check.
