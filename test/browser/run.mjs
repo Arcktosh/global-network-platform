@@ -28,14 +28,22 @@ const db=new pg.Client({connectionString:owner.href});
 await db.connect();
 try{
  const hash=await passwordHash('synthetic-ui-password');
- for(const [name,byte] of [['member',9],['admin',7],['approver',8]]){
-  const id=randomUUID(),role=name==='member'?'member':'admin';
+ for(const [name,byte] of [['member',9],['shop',10],['admin',7],['approver',8]]){
+  const id=randomUUID(),role=['member','shop'].includes(name)?'member':'admin';
   await db.query("INSERT INTO users(id,email,password_hash,name,role,status,mfa_secret,email_verified_at) VALUES($1,$2,$3,$4,$5,'verified',$6,now())",
    [id,'fixture-'+name+'@example.test',hash,'Test '+name,role,seal(Buffer.alloc(20,byte),'mfa:'+id)]);
   if(role==='admin')await db.query("INSERT INTO staff_assignments(user_id,role_id) SELECT $1,id FROM staff_roles WHERE code='owner'",[id]);
  }
  await db.query("INSERT INTO member_fields(label,scope,kind,choices,required,sort_order) VALUES('Region','both','select',ARRAY['North','South'],true,1)");
  await db.query("INSERT INTO member_agreements(title,version,body,digest,author) SELECT 'Test terms',1,'Test agreement',encode(sha256(convert_to('Test agreement','UTF8')),'hex'),id FROM users WHERE email='fixture-admin@example.test'");
+ const ids=(await db.query("SELECT email,id FROM users")).rows;
+ const byName=name=>ids.find(x=>x.email==='fixture-'+name+'@example.test').id;
+ const shop=byName('shop'),payer=byName('member'),vendor=randomUUID(),asset=randomUUID(),link=randomUUID();
+ await db.query("INSERT INTO assets(id,symbol,network,scale,min_confirmations) VALUES($1,'DEMO','local',2,1)",[asset]);
+ await db.query("INSERT INTO vendor_profiles(id,user_id,business_name,description,registration,state,reviewer,note,reviewed_at) VALUES($1,$2,'Demo shop','Test only',$3,'approved',$4,'Fixture',now())",[vendor,shop,seal(Buffer.from('Test'),'vendor:'+vendor),byName('admin')]);
+ await db.query("INSERT INTO beneficiaries(id,sender,recipient,vendor_id,label,state,changed_at) VALUES($1,$2,$3,$4,'Demo','confirmed',now())",[link,payer,shop,vendor]);
+ process.env.FIXTURE_INVOICE=randomUUID();
+ await db.query("INSERT INTO vendor_invoices(id,vendor_id,payer_id,beneficiary_id,asset_id,amount,description,expires_at) VALUES($1,$2,$3,$4,$5,1234,'Sample invoice',now()+interval '1 day')",[process.env.FIXTURE_INVOICE,vendor,payer,link,asset]);
 }finally{await db.end();}
 run('src/deployment-check.js');
 run('src/operations-worker.js');

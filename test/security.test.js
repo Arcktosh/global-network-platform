@@ -29,7 +29,7 @@ test('supported regional dictionaries translate primary navigation and retain En
 test('all fixed form labels, actions, headings and empty-state titles have regional entries',async()=>{
  const {readFile}=await import('node:fs/promises');
  const {hasTranslation}=await import('../public/locales.js');
- const code=(await Promise.all(['app.js','services.js'].map(file=>readFile(new URL('../public/'+file,import.meta.url),'utf8')))).join('\n');
+ const code=(await Promise.all(['app.js','services.js','planning.js'].map(file=>readFile(new URL('../public/'+file,import.meta.url),'utf8')))).join('\n');
  const labels=new Set(Array.from(code.matchAll(/\b(?:header|btn|select|input|textArea|checkbox|card|metric|empty)\('([^']+)'/g),match=>match[1]));
  assert(labels.size>300);
  for(const locale of ['af-ZA','pt-PT','fr-FR'])

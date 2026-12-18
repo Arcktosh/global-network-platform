@@ -1,3 +1,4 @@
+import {statementPdf} from "./statement-pdf.js";
 import {pool,tx} from './db.js';
 import {auth,permit} from './auth.js';
 import {httpError} from './security.js';
@@ -27,12 +28,13 @@ export function statementRoutes(app){
     COALESCE(sum(m.delta) FILTER(WHERE m.created_at<$3),0)::text closing
     FROM movements m JOIN assets a ON a.id=m.asset_id WHERE m.created_at<$3 GROUP BY a.id,m.kind ORDER BY a.symbol,a.network,m.kind`,[user,period.start,period.end])).rows;
    const entries=(await db.query(`SELECT j.id,j.kind,j.created_at,j.amount::text,a.symbol,a.network,a.scale,
-   CASE WHEN d.user_id=$1 THEN COALESCE((SELECT 'Account · '||label FROM payment_accounts WHERE id=d.payment_account),d.kind) WHEN j.kind='member_transfer' THEN 'member' ELSE 'external' END AS source, CASE WHEN c.user_id=$1 THEN COALESCE((SELECT 'Account · '||label FROM payment_accounts WHERE id=c.payment_account),c.kind) WHEN j.kind='member_transfer' THEN 'member' ELSE 'external' END AS destination
+   CASE WHEN d.user_id=$1 THEN COALESCE((SELECT 'Account · '||label FROM payment_accounts WHERE id=d.payment_account),d.kind) WHEN j.kind IN ('member_transfer','member_refund') THEN 'member' ELSE 'external' END AS source, CASE WHEN c.user_id=$1 THEN COALESCE((SELECT 'Account · '||label FROM payment_accounts WHERE id=c.payment_account),c.kind) WHEN j.kind IN ('member_transfer','member_refund') THEN 'member' ELSE 'external' END AS destination
    FROM journal j JOIN accounts d ON d.id=j.debit_id JOIN accounts c ON c.id=j.credit_id JOIN assets a ON a.id=j.asset_id
    WHERE (d.user_id=$1 OR c.user_id=$1) AND j.created_at>=$2 AND j.created_at<$3 ORDER BY j.created_at,j.id LIMIT 10001`,[user,period.start,period.end])).rows;
    if(entries.length>10000)throw httpError(413,'Statement has more than 10,000 entries; choose a shorter date range');
    return {totals,entries};
   });
+  if(req.query.format==='pdf')return statementPdf(res,period,data,req.session.member_no);
   if(req.query.format==='csv')return csv(res,'member-statement-'+period.from+'-'+period.to,['id','utc_time','activity','asset','network','atomic_amount','scale','from','to'],data.entries.map(j=>[j.id,j.created_at.toISOString(),j.kind,j.symbol,j.network,j.amount,j.scale,j.source,j.destination]));
   res.json({from:period.from,to:period.to,...data});
  });

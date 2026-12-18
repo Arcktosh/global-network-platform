@@ -10,10 +10,10 @@ try{
  page.on('pageerror',err=>errors.push(err.message));page.on('dialog',d=>d.accept());
  page.setDefaultTimeout(8000);page.on('pageerror',e=>console.error(e.message));
  async function heading(label){try{await page.getByRole('heading',{name:label,exact:true,level:1}).waitFor({timeout:10000})}catch(e){console.log(label,errors);throw e;}}
- async function login(email,byte,role='admin',offset=-1){await page.goto(base);await heading('Welcome back');await page.getByLabel('Email address').fill(email);await page.getByLabel('Password',{exact:true}).fill('synthetic-ui-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();await heading('Verify sign-in');
+ async function login(email,byte,role='admin',offset=-1,invoice=''){await page.goto(base+invoice);await heading('Welcome back');await page.getByLabel('Email address').fill(email);await page.getByLabel('Password',{exact:true}).fill('synthetic-ui-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();await heading('Verify sign-in');
  // Avoid submitting the oldest accepted time step across a 30-second boundary.
  if(offset===-1&&Date.now()%30000>28000)await new Promise(resolve=>setTimeout(resolve,2100));
- await page.getByLabel('Authenticator code').fill(totp(offset,byte));await page.getByRole('button',{name:'Verify sign-in'}).click();await heading(role==='admin'?'Back office overview':'Overview');}
+ await page.getByLabel('Authenticator code').fill(totp(offset,byte));await page.getByRole('button',{name:'Verify sign-in'}).click();await heading(invoice?'Invoices':role==='admin'?'Back office overview':'Overview');}
  async function nav(s,h){await page.goto(base+'/#'+s);await heading(h);}
  async function signout(){await page.getByRole('button',{name:'Sign out',exact:true}).click();await heading('Welcome back');}
  await page.goto(base);
@@ -70,6 +70,7 @@ try{
  await nav('vendors','Vendor reviews');
  await page.getByText('Fixture Services',{exact:true}).waitFor();
  await nav('reports','Network reports');
+ await nav('payment-review','Payment review');
  await nav("operations","Operations");await page.getByText("No active alerts",{exact:true}).waitFor();await nav("privacy-admin","Privacy management");
  const propose=page.locator('form[data-action="privacy-propose"]');await propose.locator('[name="response"]').fill('Synthetic verified browser response');await propose.locator('[name="password"]').fill('synthetic-ui-password');await propose.locator('[name="code"]').fill(totp(0,7));await propose.getByRole('button',{name:'Propose response'}).click();await page.getByText('Independent reviewer required.',{exact:true}).waitFor();
  await nav('incidents','Security incidents');
@@ -79,8 +80,17 @@ try{
  const decision=page.locator('form[data-action="privacy-decide"]');await decision.locator('[name="note"]').fill('Independent synthetic approval');await decision.locator('[name="password"]').fill('synthetic-ui-password');await decision.locator('[name="code"]').fill(totp(0,8));await decision.getByRole('button',{name:'Independent decision'}).click();await page.getByText('Final response: Synthetic verified browser response',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await nav('assurance','Assurance policy');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
- await signout();await login('fixture-member@example.test',9,'member',0);await nav('privacy','Privacy requests');await page.getByText('Synthetic verified browser response',{exact:false}).waitFor();
- for(const [path,name] of [['agreements','Agreements'],['payments','Payment accounts'],['beneficiaries','Beneficiaries'],['vendor','Vendor account']]){
+ await signout();await login('fixture-member@example.test',9,'member',0,'/#invoices/'+process.env.FIXTURE_INVOICE);
+ await page.getByText('Sample invoice',{exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('img.invoice-qr')?.naturalWidth===320);
+ assert.equal(await page.getByRole('button',{name:'Review payment'}).count(),0);
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await nav('statement','Statements');
+ const file=page.waitForEvent('download');
+ await page.getByText('Download PDF',{exact:true}).click();
+ assert.match((await file).suggestedFilename(),/\.pdf$/);
+ await nav('privacy','Privacy requests');await page.getByText('Synthetic verified browser response',{exact:false}).waitFor();
+ for(const [path,name] of [['plans','Payment plans'],['invoices','Invoices'],['history','Payment history'],['agreements','Agreements'],['payments','Payment accounts'],['beneficiaries','Beneficiaries'],['vendor','Vendor account']]){
   await nav(path,name);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),path);
  }
  assert.deepEqual(errors,[]);console.log('Acceptance browser smoke passed: member request, two-person response, incident creation, assurance screens, French, Afrikaans and Portuguese locales, skip link, responsive width.');
