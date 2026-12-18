@@ -1,0 +1,10 @@
+[Unit]
+Description=Global Network Platform aggregate monitor
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/global-network-platform
+ExecStart=/usr/bin/docker compose --profile jobs run --rm --no-deps monitor
+TimeoutStartSec=60

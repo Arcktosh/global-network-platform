@@ -41,3 +41,13 @@ GRANT SELECT ON announcement_audiences,announcements,platform_brand,operations_h
 GRANT INSERT ON announcements TO gnp_runtime;
 GRANT UPDATE(recipient_count) ON announcements TO gnp_runtime;
 GRANT UPDATE(display_name,member_label) ON platform_brand TO gnp_runtime;
+
+-- Phase 4 readiness.
+GRANT SELECT,INSERT,DELETE ON passkeys,passkey_challenges TO gnp_runtime;
+GRANT UPDATE(counter,last_used_at,backed_up) ON passkeys TO gnp_runtime;
+GRANT UPDATE(challenge,label,expires_at) ON passkey_challenges TO gnp_runtime;
+GRANT UPDATE(locale) ON users TO gnp_runtime;
+GRANT SELECT ON platform_locales,support_escalations TO gnp_runtime;
+GRANT INSERT ON support_escalations TO gnp_runtime;
+GRANT UPDATE(logo_png,default_locale) ON platform_brand TO gnp_runtime;
+GRANT SELECT(name) ON schema_migrations TO gnp_runtime;

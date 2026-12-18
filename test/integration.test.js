@@ -5,6 +5,8 @@ import net from 'node:net';
 import {spawnSync,spawn} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
+import {authenticator} from './passkey-fixture.js';
+import {PNG} from 'pngjs';
 test('account, role, compliance, communication, ledger and isolated commerce integration', {skip:!process.env.TEST_DATABASE_URL,timeout:90000},async t=>{
  // Run only against a disposable database. Synthetic scanner and provider; no real funds.
  const scanner=net.createServer(socket=>{let b=Buffer.alloc(0);socket.on('data',c=>{b=Buffer.concat([b,c]);if(b.length>14&&b.subarray(-4).equals(Buffer.alloc(4)))socket.write('stream: OK\0')})});
@@ -226,6 +228,50 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await assert.rejects(monitor.query('SELECT email FROM users'),/permission denied/);
  await assert.rejects(monitor.query('SELECT * FROM journal'),/permission denied/);}
  finally{await monitor.end();}
+
+ // Locale/branding management, sanitized PNG and private support escalation.
+ await member.call('/account/locale','POST',{locale:'af-ZA'});
+ assert.equal((await member.call('/session')).user.locale,'af-ZA');
+ await member.call('/account/locale','POST',{locale:'not-a-locale'},400);
+ const img=new PNG({width:2,height:2});img.data.fill(255);const logo=PNG.sync.write(img);
+ const fd=new FormData();fd.append('logo',new Blob([logo],{type:'image/png'}),'fixture.png');
+ await admin.call('/admin/branding/logo','POST',fd);
+ assert((await member.call('/branding')).has_logo);
+ const served=await fetch(base+'/api/branding/logo');assert.equal(served.headers.get('content-type'),'image/png');
+ assert.equal(PNG.sync.read(Buffer.from(await served.arrayBuffer())).width,2);
+ const invalidLogo=new FormData();invalidLogo.append('logo',new Blob(['<svg onload="alert(1)"/>'],{type:'image/svg+xml'}),'fixture.svg');
+ await admin.call('/admin/branding/logo','POST',invalidLogo,400);
+ await admin.call('/admin/branding/logo/remove','POST',{});
+ assert.equal((await member.call('/branding')).has_logo,false);
+ const overdue=await member.call('/threads','POST',{subject:'Escalation fixture',body:'Synthetic help'},201);
+ await pool.query("UPDATE threads SET response_due_at=now()-interval '1 hour' WHERE id=$1",[overdue.id]);
+ const {escalateDue}=await import('../src/support-escalation.js');
+ assert.equal((await Promise.all([escalateDue(),escalateDue()])).reduce((a,b)=>a+b,0),1);
+ assert((await admin.call('/alerts')).some(a=>a.kind==='support_escalation'));
+ assert(!(await member.call('/alerts')).some(a=>a.kind==='support_escalation'));
+ assert.equal((await admin.call('/admin/operations')).support_escalations_pending,0);
+ // Real cryptographic ES256 registration/assertion using a synthetic authenticator.
+ const pk=authenticator();
+ const registration=await member.call('/account/passkeys/register/options','POST',{label:'Fixture key',password:newPassword,code:sec.totp(newSecret,tick()+1)});
+ const registrationResponse=pk.registration(registration);
+ await member.call('/account/passkeys/register/verify','POST',registrationResponse);
+ assert.equal((await member.call('/account/passkeys')).credentials.length,1);
+ assert.equal((await member.call('/session')).user.mfa_method,'passkey');
+ await member.call('/account/passkeys/register/verify','POST',registrationResponse,409);
+ await member.call('/logout','POST',{});
+ member.cookie='';member.csrf='';await member.call('/login','POST',{email,password:newPassword});
+ assert.match((await member.call('/mfa/login','POST',{code:sec.totp(newSecret,tick()+1)},403)).error,/passkey/);
+ await member.call('/finance','GET',undefined,403);
+ const wrong=await member.call('/mfa/passkey/options','POST',{});
+ await member.call('/mfa/passkey/verify','POST',pk.authentication(wrong,m.id,1,0x05,'https://evil.example'),403);
+ await member.call('/mfa/passkey/verify','POST',pk.authentication(wrong,m.id),409);
+ const noUV=await member.call('/mfa/passkey/options','POST',{});
+ await member.call('/mfa/passkey/verify','POST',pk.authentication(noUV,m.id,1,0x01),403);
+ const correct=await member.call('/mfa/passkey/options','POST',{});
+ const assertion=pk.authentication(correct,m.id);
+ await member.call('/mfa/passkey/verify','POST',assertion);
+ assert.equal((await member.call('/session')).user.mfa_method,'passkey');await member.call('/finance');
+ await member.call('/mfa/passkey/verify','POST',assertion,403);
  // Production and gateway service never expose sandbox routes.
  await member.call('/sandbox','GET',undefined,404);
  const invalidConfig=spawnSync(process.execPath,['--input-type=module','-e',"await import('./src/config.js')"],{env:{...process.env,ENABLE_PURCHASE_SANDBOX:'true'},encoding:'utf8'});
@@ -266,5 +312,12 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  assert.equal((await pool.query('SELECT count(*)::int AS n FROM journal')).rows[0].n,liveBefore);
  await assert.rejects(runtimePool.query('UPDATE sandbox_journal SET amount=1'),/permission denied/);
  await assert.rejects(pool.query('DELETE FROM sandbox_journal'),/immutable/);
+
+ // Recovery cannot preserve the old passkey or grant an ordinary session.
+ await member.call('/logout','POST',{});member.cookie='';member.csrf='';
+ await member.call('/login','POST',{email,password:newPassword});
+ await member.call('/mfa/recovery/start','POST',{code:regenerated.recoveryCodes[0]});
+ assert.equal((await pool.query('SELECT count(*)::int n FROM passkeys WHERE user_id=$1',[m.id])).rows[0].n,0);
+ await member.call('/finance','GET',undefined,403);
 
 });

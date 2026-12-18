@@ -4,6 +4,7 @@ import {rateLimit} from 'express-rate-limit';
 import {fileURLToPath} from 'node:url';
 import {config} from './config.js';
 import {pool} from './db.js';
+import {assertReady} from './readiness.js';
 import {authRoutes,loadSession,csrf} from './auth.js';
 import {documentRoutes} from './documents.js';
 import {communicationRoutes} from './communication.js';
@@ -11,6 +12,7 @@ import {financeRoutes,gatewayRoutes} from './finance.js';
 import {operationsRoutes} from './operations.js';
 import {statementRoutes} from './statements.js';
 import {sandboxRoutes} from './sandbox.js';
+import {passkeyRoutes} from './passkeys.js';
 import {staffRoutes} from './staff.js';
 import {complianceRoutes} from './compliance.js';
 export function createApp(){
@@ -24,6 +26,7 @@ export function createApp(){
  gatewayRoutes(app,express.raw({type:'application/json',limit:'64kb'}),limit(60000,120));
  app.use('/api',express.json({limit:'64kb'}),loadSession,csrf);
  authRoutes(app,limit(900000,40));
+ passkeyRoutes(app,limit(900000,40));
  staffRoutes(app,limit(900000,20));
  complianceRoutes(app);
  documentRoutes(app,limit(60000,8));
@@ -33,6 +36,7 @@ export function createApp(){
  statementRoutes(app);
  operationsRoutes(app);
  app.get('/healthz',async(req,res)=>{await pool.query('SELECT 1');res.json({ok:true})});
+ app.get('/readyz',async(req,res)=>{try{await assertReady(pool);res.json({ready:true});}catch{res.status(503).json({ready:false});}});
  app.use(express.static(fileURLToPath(new URL('../public/',import.meta.url)),{index:'index.html',maxAge:0}));
  app.use((req,res)=>res.status(404).json({error:'Not found'}));
  app.use((err,req,res,next)=>{
@@ -45,7 +49,7 @@ export function createApp(){
  return app;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
- await pool.query('SELECT 1');
+ await assertReady(pool);
  const server=createApp().listen(config.port,()=>console.log('Global Network Platform listening on '+config.port));
  server.requestTimeout=30000;
  for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(async()=>{await pool.end();process.exit(0)}));

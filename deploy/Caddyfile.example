@@ -1,0 +1,8 @@
+# Replace example.invalid with the real HTTPS hostname from APP_ORIGIN.
+# This reverse proxy runs on the host (not inside the web container).
+example.invalid {
+    reverse_proxy 127.0.0.1:3000
+    header {
+        -Server
+    }
+}

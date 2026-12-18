@@ -8,16 +8,16 @@ const cookieOptions={httpOnly:true,secure:config.prod,sameSite:'strict',path:'/'
 function cookie(req){return (req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);}
 export async function loadSession(req,res,next){
  const token=cookie(req);if(token&&/^[A-Za-z0-9_-]{43}$/.test(token)){
-  req.session=await one(pool,`SELECT s.id AS session_id,s.token_hash,s.csrf,s.mfa_verified,s.recovery_only,u.id,u.email,u.name,u.phone,u.country,u.newsletter,u.role,u.status,(u.email_verified_at IS NOT NULL) AS email_verified,(u.mfa_secret IS NOT NULL) AS mfa_enabled,u.mfa_recovery_required,r.label AS staff_role,COALESCE(r.active AND sa.active,false) AS staff_active,ARRAY(SELECT rp.permission FROM staff_role_permissions rp WHERE rp.role_id=r.id AND r.active AND sa.active) AS permissions
+  req.session=await one(pool,`SELECT s.id AS session_id,s.token_hash,s.csrf,s.mfa_verified,s.mfa_method,s.recovery_only,u.id,u.email,u.name,u.phone,u.country,u.locale,u.newsletter,u.role,u.status,(u.email_verified_at IS NOT NULL) AS email_verified,(u.mfa_secret IS NOT NULL) AS mfa_enabled,u.mfa_recovery_required,EXISTS(SELECT 1 FROM passkeys pk WHERE pk.user_id=u.id) AS passkey_enrolled,r.label AS staff_role,COALESCE(r.active AND sa.active,false) AS staff_active,ARRAY(SELECT rp.permission FROM staff_role_permissions rp WHERE rp.role_id=r.id AND r.active AND sa.active) AS permissions
   FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN staff_assignments sa ON sa.user_id=u.id LEFT JOIN staff_roles r ON r.id=sa.role_id
   WHERE s.token_hash=$1 AND expires_at>now() AND last_seen_at>now()-interval '30 minutes' AND (s.mfa_verified OR s.recovery_only OR u.mfa_secret IS NULL OR s.created_at>now()-interval '5 minutes')`,[hash(token)]);
   if(req.session)await pool.query("UPDATE sessions SET last_seen_at=now() WHERE token_hash=$1 AND last_seen_at<now()-interval '1 minute'",[req.session.token_hash]);
  }
  next();
 }
-function signedIn(req){if(!req.session||req.session.status==='suspended'||(req.session.role==='admin'&&!req.session.staff_active))throw httpError(401,'Sign in required');}
-export function auth(req,res,next){signedIn(req);if(req.session.recovery_only||req.session.mfa_recovery_required)throw httpError(403,'Complete authenticator recovery');if(req.session.mfa_enabled&&!req.session.mfa_verified)throw httpError(403,'Complete two-factor sign-in');next();}
-export function hasPermission(req,permission){return req.session?.role==='admin'&&req.session.staff_active&&req.session.mfa_enabled&&req.session.mfa_verified&&!req.session.recovery_only&&!req.session.mfa_recovery_required&&req.session.permissions.includes(permission);}
+export function signedIn(req){if(!req.session||req.session.status==='suspended'||(req.session.role==='admin'&&!req.session.staff_active))throw httpError(401,'Sign in required');}
+export function auth(req,res,next){signedIn(req);if(req.session.recovery_only||req.session.mfa_recovery_required)throw httpError(403,'Complete authenticator recovery');if(req.session.mfa_enabled&&(!req.session.mfa_verified||(req.session.passkey_enrolled&&req.session.mfa_method!=='passkey')))throw httpError(403,'Complete two-factor sign-in');next();}
+export function hasPermission(req,permission){return req.session?.role==='admin'&&req.session.staff_active&&req.session.mfa_enabled&&req.session.mfa_verified&&(!req.session.passkey_enrolled||req.session.mfa_method==='passkey')&&!req.session.recovery_only&&!req.session.mfa_recovery_required&&req.session.permissions.includes(permission);}
 export function admin(req,res,next){auth(req,res,()=>{if(req.session.role!=='admin'||!req.session.mfa_enabled||!req.session.mfa_verified)throw httpError(403,'Administrator MFA required');next();});}
 export const permit=(permission)=>(req,res,next)=>admin(req,res,()=>{if(!hasPermission(req,permission))throw httpError(403,'Permission denied');next();});
 export function csrf(req,res,next){
@@ -26,14 +26,14 @@ export function csrf(req,res,next){
  if(req.session&&(!req.headers['x-csrf-token']||!equal(req.headers['x-csrf-token'],req.session.csrf)))throw httpError(403,'Invalid request token');
  next();
 }
-export function publicSession(s){if(!s||s.status==='suspended'||(s.role==='admin'&&!s.staff_active))return null;const {token_hash,...safe}=s;return {...safe,sandbox_enabled:config.sandbox};}
-async function sessionFor(db,req,user,mfaVerified=false,previous,recovery=false){
+export function publicSession(s){if(!s||s.status==='suspended'||(s.role==='admin'&&!s.staff_active))return null;const {token_hash,...safe}=s;return {...safe,sandbox_enabled:config.sandbox,passkeys_available:config.passkeys};}
+export async function sessionFor(db,req,user,mfaVerified=false,previous,recovery=false,method=mfaVerified?'totp':'password'){
  if(previous)await db.query('DELETE FROM sessions WHERE token_hash=$1',[previous]);
  const token=randomToken(),csrf=randomToken();
- await db.query("INSERT INTO sessions(token_hash,user_id,csrf,mfa_verified,expires_at,user_agent,recovery_only) VALUES($1,$2,$3,$4,now()+interval '8 hours',$5,$6)",[hash(token),user,csrf,mfaVerified,String(req.headers['user-agent']||'Unknown').slice(0,300),recovery]);
+ await db.query("INSERT INTO sessions(token_hash,user_id,csrf,mfa_verified,expires_at,user_agent,recovery_only,mfa_method) VALUES($1,$2,$3,$4,now()+interval '8 hours',$5,$6,$7)",[hash(token),user,csrf,mfaVerified,String(req.headers['user-agent']||'Unknown').slice(0,300),recovery,method]);
  return {token,csrf};
 }
-function setSession(res,s,extras={}){res.cookie(cookieName,s.token,cookieOptions);res.json({csrf:s.csrf,...extras});}
+export function setSession(res,s,extras={}){res.cookie(cookieName,s.token,cookieOptions);res.json({csrf:s.csrf,...extras});}
 export async function consumeMfa(db,user,code,password,requirePassword=true){
  const u=await one(db,'SELECT * FROM users WHERE id=$1 FOR UPDATE',[user]);
  if(!u||u.status==='suspended'||u.mfa_recovery_required||!u.mfa_secret||(requirePassword&&!await passwordValid(password,u.password_hash)))throw httpError(403,'Authentication failed');
@@ -41,7 +41,7 @@ export async function consumeMfa(db,user,code,password,requirePassword=true){
  if(counter===null)throw httpError(403,'Invalid or already used authenticator code');
  await db.query('UPDATE users SET mfa_counter=$2 WHERE id=$1',[user,counter]);return u;
 }
-async function throttle(key,maximum=10){
+export async function throttle(key,maximum=10){
  const r=await one(pool,`INSERT INTO auth_throttle(key) VALUES($1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN auth_throttle.window_started_at<now()-interval '15 minutes' THEN 1 ELSE auth_throttle.attempts+1 END,window_started_at=CASE WHEN auth_throttle.window_started_at<now()-interval '15 minutes' THEN now() ELSE auth_throttle.window_started_at END RETURNING attempts`,[hash(key)]);
  if(r.attempts>maximum)throw httpError(429,'Too many attempts. Please try again later.');
 }
@@ -63,7 +63,7 @@ export function authRoutes(app,limiter){
    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[email]);
    const invited=await one(db,'SELECT id FROM staff_invites WHERE email=$1 AND used_at IS NULL AND expires_at>now()',[email]);
    if(invited)return;
-   const u=await one(db,'INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) ON CONFLICT(email) DO NOTHING RETURNING id,email',[email,name,p]);
+   const u=await one(db,'INSERT INTO users(email,name,password_hash,locale) SELECT $1,$2,$3,default_locale FROM platform_brand WHERE id ON CONFLICT(email) DO NOTHING RETURNING id,email',[email,name,p]);
    if(u){await issueToken(db,u,'verify_email');await audit(db,u.id,'member.register',u.id);}
   });
   res.status(202).json({message:'Registration received. Sign in to submit documents and check your email to verify ownership.'});
@@ -84,7 +84,7 @@ export function authRoutes(app,limiter){
  app.post('/api/mfa/login',limiter,async(req,res)=>{
   signedIn(req);if(!req.session.mfa_enabled||req.session.recovery_only||req.session.mfa_recovery_required||req.session.mfa_verified)throw httpError(403,'Sign in first');
   await throttle('mfa:'+req.session.id);
-  const s=await tx(async db=>{await consumeMfa(db,req.session.id,req.body.code,null,false); await audit(db,req.session.id,'auth.mfa',req.session.id);return sessionFor(db,req,req.session.id,true,req.session.token_hash)});
+  const s=await tx(async db=>{await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.session.id]);if(await one(db,'SELECT id FROM passkeys WHERE user_id=$1 LIMIT 1',[req.session.id]))throw httpError(403,'Use your enrolled passkey or a recovery code');await consumeMfa(db,req.session.id,req.body.code,null,false); await audit(db,req.session.id,'auth.mfa',req.session.id);return sessionFor(db,req,req.session.id,true,req.session.token_hash)});
   setSession(res,s);
  });
  app.post('/api/mfa/setup',limiter,auth,async(req,res)=>{
@@ -122,6 +122,7 @@ export function authRoutes(app,limiter){
    const matched=await one(db,'UPDATE recovery_codes SET used_at=now() WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL RETURNING user_id',[id,hash(code)]);
    if(!matched)throw httpError(403,'Invalid or already used recovery code');
    await db.query('UPDATE users SET mfa_recovery_required=true,mfa_pending=NULL WHERE id=$1',[id]);
+   await db.query('DELETE FROM passkeys WHERE user_id=$1',[id]);
    await db.query('DELETE FROM sessions WHERE user_id=$1',[id]);
    await audit(db,id,'auth.mfa_recovery_started',id);
    await securityNotice(db,u,'Authenticator recovery initiated','A recovery code was used and previous sessions were revoked. Contact support immediately if this was not you.');
