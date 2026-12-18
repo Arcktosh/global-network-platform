@@ -7,4 +7,7 @@ export async function assertReady(db){
  await db.query('SELECT id FROM platform_brand LIMIT 0');
  await db.query('SELECT id FROM passkeys LIMIT 0');
  await db.query('SELECT thread_id FROM support_escalations LIMIT 0');
+ await db.query('SELECT id FROM finance_policy_changes LIMIT 0');
+ await db.query('SELECT order_id FROM finance_order_reviews LIMIT 0');
+ await db.query('SELECT id FROM reconciliation_runs LIMIT 0');
 }

@@ -10,3 +10,10 @@ test('TOTP RFC test vector, expiry and replay rejection',()=>{const key=Buffer.f
 test('atomic units reject invalid and overflowing amounts',()=>{for(const bad of ['0','-1','1.0','1e3','01','9'.repeat(39),1])assert.throws(()=>s.positiveUnits(bad));assert.equal(s.positiveUnits('9007199254740993'),'9007199254740993')});
 test('file signatures are checked rather than provided MIME',()=>{assert.equal(detectMime(Buffer.from('%PDF-1.4')),'application/pdf');assert.equal(detectMime(Buffer.from('<script>')) ,null);assert.equal(detectMime(Buffer.from([255,216,255,0])),'image/jpeg')});
 test('gateway signature binds method, path and bytes',()=>{const k=Buffer.alloc(32,2),a=s.gatewaySignature(k,'1234567890','POST','/gateway/v1/events',Buffer.from('{}'));assert.notEqual(a,s.gatewaySignature(k,'1234567890','GET','/gateway/v1/events',Buffer.from('{}')));assert.notEqual(a,s.gatewaySignature(k,'1234567890','POST','/gateway/v1/events',Buffer.from('{"a":1}')))});
+
+test('CSV export neutralizes spreadsheet formulas while preserving exact atomic amounts',async()=>{
+ const {csvCell}=await import('../src/reporting.js');
+ assert.equal(csvCell('=HYPERLINK("x")'),'"\'=HYPERLINK(""x"")"');
+ assert.equal(csvCell('\t=1+1'),'"\'\t=1+1"');
+ assert.equal(csvCell('-123456789012345678901234567890'),'"-123456789012345678901234567890"');
+});

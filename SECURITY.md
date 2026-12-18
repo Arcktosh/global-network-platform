@@ -31,3 +31,5 @@ Report suspected vulnerabilities privately to the repository maintainer; do not 
 Phase 3 adds an isolated non-production purchase sandbox; it is mutually exclusive with production/gateway mode. It is not a real-funds control or external custody system. See [PHASE3.md](PHASE3.md) for required deployment validation.
 
 Phase 4 adds origin/RP-bound WebAuthn sign-in with mandatory user verification after optional enrollment, session-bound consumed challenges, and recovery that revokes registered passkeys. Existing TOTP financial step-up and recovery controls remain; this is not certified production security. See [PHASE4.md](PHASE4.md).
+
+Phase 5 adds server-controlled exact atomic-unit limits, independent policy decisions, two distinct staff reviewers for high-value purchases and database order-posting checks. Legacy queued orders fail closed. Reconciliation acknowledgements are immutable evidence, not balance corrections; access attestations cannot grant privileges. See [PHASE5.md](PHASE5.md) for limits, trust boundaries and remaining provider/custody and production security acceptance.

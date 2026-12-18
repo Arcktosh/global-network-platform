@@ -119,6 +119,14 @@ test('account, role, compliance, communication, ledger and isolated commerce int
   const b=JSON.stringify(event),timestamp=String(Math.floor(Date.now()/1000)),sig=sec.gatewaySignature(Buffer.alloc(32,9),timestamp,'POST','/gateway/v1/events',Buffer.from(b));
   const r=await fetch(base+'/gateway/v1/events',{method:'POST',headers:{'Content-Type':'application/json','X-GNP-Timestamp':timestamp,'X-GNP-Signature':bad?'0'.repeat(64):sig},body:b});assert.equal(r.status,expected,await r.text());
  };
+ // Synthetic fixture resets counters only between independent test actions, never in application code.
+ const fresh=async who=>{await pool.query('UPDATE users SET mfa_counter=-1 WHERE id=$1',[who.id]);return {password,code:sec.totp(who.secret,tick())};};
+ const policyBody={asset_id:asset.id,enabled:true,transfer_max:'800',transfer_daily:'800',purchase_max:'500',purchase_daily:'600',review_threshold:'150',review_hours:12,activity_count:2,reason:'Synthetic limits'};
+ await support.call('/admin/governance/policies','POST',{...policyBody,...await fresh(supportMfa)},403);
+ await member.call('/admin/governance','GET',undefined,403);
+ const proposed=await admin.call('/admin/governance/policies','POST',{...policyBody,...await fresh(adminMfa)},201);
+ await admin.call('/admin/governance/policies/'+proposed.id+'/decide','POST',{decision:'approve',note:'Self',...await fresh(adminMfa)},403);
+ assert(!await one(pool,'SELECT id FROM active_finance_policies WHERE asset_id=$1',[asset.id]));
  const addr='fixture-'+tag;
  const assigned={event_id:tag+'-addr',type:'address.assigned',user_id:m.id,asset_id:asset.id,address:addr};
  await gateway(assigned,401,true);await gateway(assigned);
@@ -127,15 +135,63 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await gateway({...deposit,event_id:tag+'-different',amount:'1001'},409);
  assert.equal((await member.call('/finance')).assets.find(a=>a.id===asset.id).vault,'1000');
  await pool.query("UPDATE settings SET value='false' WHERE key='funds_paused'");
+ await member.call('/finance/transfer','POST',{asset:asset.id,amount:'1',direction:'vault_to_payment',...await fresh(m),key:randomUUID()},423);
+ await approver.call('/admin/governance/policies/'+proposed.id+'/decide','POST',{decision:'approve',note:'Independent fixture',...await fresh(approverMfa)});
+ await assert.rejects(runtimePool.query("UPDATE finance_policy_changes SET status='rejected' WHERE id=$1",[proposed.id]),/immutable financial policy/);
+ await assert.rejects(runtimePool.query('UPDATE finance_policy_changes SET purchase_max=9999 WHERE id=$1',[proposed.id]),/permission denied/);
+
+ await member.call('/finance/transfer','POST',{asset:asset.id,amount:'1001',direction:'vault_to_payment',...await fresh(m),key:randomUUID()},409);
  const command={asset:asset.id,amount:'600',direction:'vault_to_payment',password,code:sec.totp(m.secret,tick()),key:randomUUID()};
  await member.call('/finance/transfer','POST',command);
  await member.call('/finance/transfer','POST',command);
  await member.call('/finance/transfer','POST',{...command,amount:'601'},409);
+ await member.call('/finance/transfer','POST',{asset:asset.id,amount:'250',direction:'payment_to_vault',...await fresh(m),key:randomUUID()},409);
+
  await member.call('/orders','POST',{asset:asset.id,product:product.id,amount:'101',password,code:sec.totp(m.secret,tick()+1),key:randomUUID()},409);
  const order=await member.call('/orders','POST',{asset:asset.id,product:product.id,amount:'100',password,code:sec.totp(m.secret,tick()+1),key:randomUUID()},202);
  const settled={event_id:tag+'-settle',type:'order.settled',order_id:order.id,asset_id:asset.id,amount:'100',provider_reference:tag+'-settlement'};
  await gateway(settled);await gateway(settled);
  const f=(await member.call('/finance')).assets.find(a=>a.id===asset.id);assert.deepEqual([f.vault,f.payment,f.hold],['400','500','0']);
+ // High-value order cannot be dispatched or settled before two different staff approve.
+ const highProduct=await one(pool,"INSERT INTO products(merchant_id,title,amount,active) VALUES($1,'High-value fixture',200,true) RETURNING id",[merchant.id]);
+ const high=await member.call('/orders','POST',{asset:asset.id,product:highProduct.id,amount:'200',...await fresh(m),key:randomUUID()},202);
+ assert.equal(high.review_state,'pending');
+ const getGatewayOrders=async()=>{const timestamp=String(Math.floor(Date.now()/1000)),path='/gateway/v1/orders',sig=sec.gatewaySignature(Buffer.alloc(32,9),timestamp,'GET',path,Buffer.alloc(0));const res=await fetch(base+path,{headers:{'X-GNP-Timestamp':timestamp,'X-GNP-Signature':sig}});assert.equal(res.status,200);return res.json();};
+ const highFailed={event_id:tag+'-high-fail',type:'order.failed',order_id:high.id,asset_id:asset.id,amount:'200',provider_reference:tag+'-high-fail-ref'};
+ assert(!(await getGatewayOrders()).some(o=>o.id===high.id));await gateway(highFailed,409);
+ const heldAccounts=await tx(c=>accounts(c,m.id,asset.id));
+ await assert.rejects(tx(c=>post(c,{asset:asset.id,debit:heldAccounts.hold.id,credit:heldAccounts.settled.id,amount:'200',kind:'purchase_settled',reference:'order:'+high.id+':final'})),/purchase not authorized/);
+
+ await support.call('/admin/governance/orders/'+high.id+'/review','POST',{decision:'approve',note:'Unauthorized',...await fresh(supportMfa)},403);
+ assert.equal((await admin.call('/admin/governance/orders/'+high.id+'/review','POST',{decision:'approve',note:'First review',...await fresh(adminMfa)})).state,'first_approved');
+ await admin.call('/admin/governance/orders/'+high.id+'/review','POST',{decision:'approve',note:'Self final',...await fresh(adminMfa)},403);
+ assert(!(await getGatewayOrders()).some(o=>o.id===high.id));
+ assert.equal((await approver.call('/admin/governance/orders/'+high.id+'/review','POST',{decision:'approve',note:'Independent review',...await fresh(approverMfa)})).state,'approved');
+ assert((await getGatewayOrders()).some(o=>o.id===high.id));await gateway(highFailed);await gateway(highFailed);
+ const deniedOrder=await member.call('/orders','POST',{asset:asset.id,product:highProduct.id,amount:'200',...await fresh(m),key:randomUUID()},202);
+ await admin.call('/admin/governance/orders/'+deniedOrder.id+'/review','POST',{decision:'reject',note:'Release reserved fixture',...await fresh(adminMfa)});
+ await admin.call('/admin/governance/orders/'+deniedOrder.id+'/review','POST',{decision:'reject',note:'Replay',...await fresh(adminMfa)},409);
+ const afterReview=(await member.call('/finance')).assets.find(a=>a.id===asset.id);assert.deepEqual([afterReview.vault,afterReview.payment,afterReview.hold],['400','500','0']);
+ const {enforceLimits}=await import('../src/governance.js');
+ await assert.rejects(tx(c=>enforceLimits(c,m.id,asset.id,'200',true)),/Rolling 24-hour asset limit exceeded/);
+ const access=await admin.call('/admin/access-reviews'),target=access.find(x=>x.id===supportMfa.id);
+ await admin.call('/admin/access-reviews/'+adminMfa.id,'POST',{outcome:'retain',snapshot:access.find(x=>x.id===adminMfa.id).snapshot,note:'Self',...await fresh(adminMfa)},403);
+ await admin.call('/admin/access-reviews/'+target.id,'POST',{outcome:'retain',snapshot:{...target.snapshot,status:'invalid'},note:'Stale',...await fresh(adminMfa)},409);
+ await admin.call('/admin/access-reviews/'+target.id,'POST',{outcome:'retain',snapshot:target.snapshot,note:'Independent access review',...await fresh(adminMfa)},201);
+ assert((await admin.call('/admin/access-reviews')).find(x=>x.id===target.id).unchanged);
+ const snap=await admin.call('/admin/governance/reconciliation','POST',await fresh(adminMfa),201);
+ const findings=await admin.call('/admin/governance/reconciliation/'+snap.id);
+ assert(findings.findings.some(f=>f.code==='activity_threshold'));
+ const evidenceCsv=await fetch(base+'/api/admin/governance/reconciliation/'+snap.id+'?format=csv',{headers:{Cookie:admin.cookie}});assert.equal(evidenceCsv.status,200);assert((await evidenceCsv.text()).includes('activity_threshold'));
+ const auditCsv=await fetch(base+'/api/admin/audit?format=csv',{headers:{Cookie:admin.cookie}});assert.equal(auditCsv.status,200);assert((await auditCsv.text()).includes('finance.policy_approve'));
+ const signal=findings.findings.find(f=>f.code==='activity_threshold');
+ await admin.call('/admin/governance/findings/'+signal.id+'/acknowledge','POST',{note:'Investigated synthetic activity',...await fresh(adminMfa)});
+ await admin.call('/admin/governance/findings/'+signal.id+'/acknowledge','POST',{note:'Duplicate',...await fresh(adminMfa)},409);
+ assert((await admin.call('/admin/governance/reconciliation')).current.some(f=>f.code==='activity_threshold'));
+ await assert.rejects(runtimePool.query('DELETE FROM reconciliation_findings WHERE id=$1',[signal.id]),/permission denied/);
+ const {captureReconciliation}=await import('../src/governance.js');
+ const daily=await Promise.all([tx(c=>captureReconciliation(c)),tx(c=>captureReconciliation(c))]);
+ assert.equal(daily.filter(Boolean).length,1);
  const ac=await tx(c=>accounts(c,m.id,asset.id));
  const moves=await Promise.allSettled([tx(c=>post(c,{asset:asset.id,debit:ac.payment.id,credit:ac.vault.id,amount:'400',kind:'payment_to_vault',reference:tag+'-race-a'})),tx(c=>post(c,{asset:asset.id,debit:ac.payment.id,credit:ac.vault.id,amount:'400',kind:'payment_to_vault',reference:tag+'-race-b'}))]);
  assert.equal(moves.filter(x=>x.status==='fulfilled').length,1);
@@ -226,6 +282,8 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const monitor=new pg.Client({connectionString:monitorUrl.toString()});await monitor.connect();
  try{assert.equal((await monitor.query('SELECT ledger_mismatches FROM operations_health')).rows[0].ledger_mismatches,0);
  await assert.rejects(monitor.query('SELECT email FROM users'),/permission denied/);
+ assert.equal((await monitor.query('SELECT integrity_exceptions FROM governance_health')).rows[0].integrity_exceptions,0);
+ await assert.rejects(monitor.query('SELECT * FROM finance_order_reviews'),/permission denied/);
  await assert.rejects(monitor.query('SELECT * FROM journal'),/permission denied/);}
  finally{await monitor.end();}
 

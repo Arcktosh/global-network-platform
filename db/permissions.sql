@@ -51,3 +51,15 @@ GRANT SELECT ON platform_locales,support_escalations TO gnp_runtime;
 GRANT INSERT ON support_escalations TO gnp_runtime;
 GRANT UPDATE(logo_png,default_locale) ON platform_brand TO gnp_runtime;
 GRANT SELECT(name) ON schema_migrations TO gnp_runtime;
+
+-- Phase 5 financial governance: append-only evidence; only decision columns can change.
+GRANT SELECT ON finance_policy_changes,active_finance_policies,finance_order_reviews,financial_exceptions,reconciliation_runs,reconciliation_findings,reconciliation_acknowledgements,staff_access_reviews,governance_health TO gnp_runtime;
+GRANT INSERT(asset_id,base_id,enabled,transfer_max,transfer_daily,purchase_max,purchase_daily,review_threshold,review_hours,activity_count,requested_by,reason) ON finance_policy_changes TO gnp_runtime;
+GRANT UPDATE(status,decided_by,decision_note,decided_at) ON finance_policy_changes TO gnp_runtime;
+GRANT INSERT(order_id,policy_id,state,due_at) ON finance_order_reviews TO gnp_runtime;
+GRANT UPDATE(state,first_reviewer,first_note,first_at,final_reviewer,final_note,final_at) ON finance_order_reviews TO gnp_runtime;
+GRANT INSERT ON reconciliation_runs,reconciliation_findings,reconciliation_acknowledgements,staff_access_reviews TO gnp_runtime;
+-- Prevent runtime rewriting the exact authorized purchase payload; only settlement state may change.
+REVOKE INSERT,UPDATE ON orders FROM gnp_runtime;
+GRANT INSERT(user_id,asset_id,product_id,product_title,destination,amount) ON orders TO gnp_runtime;
+GRANT UPDATE(status,provider_reference,settled_at) ON orders TO gnp_runtime;

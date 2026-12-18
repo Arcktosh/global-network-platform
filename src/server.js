@@ -9,6 +9,7 @@ import {authRoutes,loadSession,csrf} from './auth.js';
 import {documentRoutes} from './documents.js';
 import {communicationRoutes} from './communication.js';
 import {financeRoutes,gatewayRoutes} from './finance.js';
+import {governanceRoutes} from './governance.js';
 import {operationsRoutes} from './operations.js';
 import {statementRoutes} from './statements.js';
 import {sandboxRoutes} from './sandbox.js';
@@ -32,6 +33,7 @@ export function createApp(){
  documentRoutes(app,limit(60000,8));
  communicationRoutes(app);
  financeRoutes(app,limit(60000,10));
+ governanceRoutes(app,limit(60000,24));
  sandboxRoutes(app,limit(60000,30));
  statementRoutes(app);
  operationsRoutes(app);

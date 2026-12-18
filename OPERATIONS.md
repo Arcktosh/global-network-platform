@@ -51,3 +51,7 @@ Test with a disposable PostgreSQL database and synthetic provider/scanner/transp
 Migration 004, synthetic commerce, support SLA, scheduled publication, statements, monitoring and backup runbooks: see [PHASE3.md](PHASE3.md).
 
 For WebAuthn, branding, regional preferences, escalation scheduler, readiness probe and Docker deployment templates, see [PHASE4.md](PHASE4.md).
+
+## Phase 5 governance and recovery
+
+Apply missing migrations 005 and 006 and reapply all restricted grants before starting. Keep funds paused and the gateway disabled. Never assume legacy queued orders were not dispatched; they are locked for offline provider reconciliation. See [PHASE5.md](PHASE5.md) for policy decisions, evidence and recovery drills. Daily reconciliation snapshots are produced by the operations timer; monitor governance_health through the restricted monitor. The encrypted backup now includes a checksum sidecar and optional freshness check; the isolated restore verifier checks exact schema, financial integrity and encrypted records. Provision the backup service separately, provide public age recipient and protected credentials, and verify actual recovery before launch.
