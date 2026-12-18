@@ -1,3 +1,4 @@
+import {authenticatorLabels,type AuthenticatorFlow} from './authenticator.js';
 import type {DashboardData} from './screens.js';
 import {protection} from './protection.js';
 import {plus} from './plus.js';
@@ -11,7 +12,7 @@ import {memberNav,adminNav} from './sections.js';
 import type {Brand,Enrolment,Screen} from './screens.js';
 
 // One controller per mounted workspace. No session or credentials are kept at module scope.
-export function mountPortal(app:HTMLElement,section:string,show:(screen:Screen)=>void){
+export function mountPortal(app:HTMLElement,section:string,show:(screen:Screen)=>void,showSetup:(flow:AuthenticatorFlow|null)=>void){
 const lifetime=new AbortController(),signal=lifetime.signal;
 let enrolment:Enrolment|undefined;
 const dialog=document.querySelector<HTMLDialogElement>('#dialog')!,dialogContent=document.querySelector<HTMLElement>('#dialog-content')!;
@@ -49,8 +50,8 @@ function captureAuthLink(){
  if(m){authMode=m[1];authToken=m[2];history.replaceState(history.state,'',location.pathname+location.search);}
 }
 function showCodes(codes:string[]){
- dialogContent.innerHTML='<h2>Save your recovery codes</h2><p>Each code can be used once if you lose your authenticator. Store them somewhere safe. They will not be displayed again.</p><div class="stack">'+codes.map(c=>'<div class="secret">'+e(c)+'</div>').join('')+'</div>';
- dialog.querySelector('form[method=dialog] button')!.textContent='Done — codes saved';dialog.showModal();
+ dialogContent.innerHTML='<h2>'+e(t('Save your recovery codes'))+'</h2><p class="codes-help">'+e(t('Your authenticator is ready. Write these codes down and keep them somewhere safe, separate from your phone. Each code works once if you lose your phone. You will only see this list now.'))+'</p><div class="stack">'+codes.map(c=>'<div class="secret">'+e(c)+'</div>').join('')+'</div>';
+ dialog.querySelector('form[method=dialog] button')!.textContent=t('Done — codes saved');dialog.showModal();
 }
 dialog.addEventListener('close',()=>{dialogContent.replaceChildren();dialog.querySelector('form[method=dialog] button')!.textContent='Cancel'},{signal});
 function authScreen(){
@@ -110,7 +111,7 @@ async function profilePage(){
  const [sessions,prefs,keys]=await Promise.all([api('/account/sessions'),api('/account/notifications'),api('/account/passkeys')]);
  const extra=user!.role==='member'?await svc.extras():'';
  const emailCard=user!.email_verified?'<div class="alertbox good">Email ownership verified.</div>':'<div class="alertbox">Verify your email address to complete membership checks and enable password recovery.</div>'+form('verify-request',btn('Send verification email','secondary'));
- return header('Profile & security','Manage your identity, account protection and notifications.')+'<div class="grid settings-grid">'+card('Personal information',emailCard+form('profile','<label>'+e(t('Email address'))+'<input disabled value="'+e(user!.email)+'"></label>'+input('Full name','name','text',user!.name,user!.status==='verified'?'readonly':'required')+input('Phone number','phone','tel',user!.phone,'maxlength="30"')+input('Country','country','text',user!.country,'maxlength="100" '+(user!.status==='verified'?'readonly':''))+checkbox('Subscribe to network newsletters','newsletter',user!.newsletter)+btn('Save profile')))+extra+card('Two-factor authentication',user!.mfa_enabled?'<div class="alertbox good">Two-factor authentication is enabled.</div><p class="notice">Generate new recovery codes only if needed; previous codes will stop working.</p>'+form('recovery-codes',securityFields()+btn('Replace recovery codes','secondary')):'<p>Protect your account with an authenticator app.</p>'+form('mfa-setup',input('Confirm password','password','password','','required autocomplete="current-password"')+btn('Set up authenticator'))+'<div id="mfa-enroll"></div>')+card('Passkeys',keys.credentials.map((k:ApiRecord)=>'<details class="doc"><summary>'+e(k.label)+' · '+e(k.device_type==='multiDevice'?'Synced-capable':'Device-bound')+'</summary><p>Added '+e(date(k.created_at))+' · Last used '+e(date(k.last_used_at))+'</p>'+form('passkey-remove',hidden('id',k.id)+securityFields()+btn('Remove passkey','danger'))+'</details>').join('')+(keys.available&&user!.mfa_enabled&&user!.email_verified?'<p class="notice">After adding a passkey it is required for sign-in. Keep your authenticator and recovery codes safe; recovery resets all passkeys.</p>'+form('passkey-register',input('Passkey label','label','text','','required maxlength="80"')+securityFields()+btn('Add passkey')):'<p>Verify email and enroll an authenticator on a secure origin to add passkeys.</p>'))+card('Locale preferences',form('locale',select('Regional format','locale',(brandConfig.locales||[]).map(l=>option(l.code,l.label,l.code===locale())).join(''))+btn('Save locale')),'Regional settings apply to dates and interface labels. Some text remains in English.')+card('Change password',form('change-password',input('Current password','password','password','','required autocomplete="current-password"')+(user!.mfa_enabled?input('Authenticator code','code','text','','required inputmode="numeric" maxlength="6" autocomplete="one-time-code"'):'')+input('New password','new_password','password','','required minlength="12" maxlength="128" autocomplete="new-password"')+btn('Change password and sign out')))+card('Email preferences',form('notifications',prefs.map(p=>'<div class="doc">'+checkbox(p.label,'preference:'+p.code,p.email_enabled)+'<p class="notice">'+e(p.description)+'</p></div>').join('')+btn('Save email preferences')),'Security notices cannot be disabled.')+card('Active sessions',sessions.length?sessions.map(s=>row(t(s.current?'Current session':'Other session'),s.user_agent+' · Last active '+date(s.last_seen_at),s.current?chip('active'):form('revoke-session',hidden('id',s.id)+btn('Revoke','secondary')))).join('')+form('revoke-session',btn('Revoke all other sessions','secondary')):empty('No other sessions'))+'</div>';
+ return header('Profile & security','Manage your identity, account protection and notifications.')+'<div class="grid settings-grid">'+card('Personal information',emailCard+form('profile','<label>'+e(t('Email address'))+'<input disabled value="'+e(user!.email)+'"></label>'+input('Full name','name','text',user!.name,user!.status==='verified'?'readonly':'required')+input('Phone number','phone','tel',user!.phone,'maxlength="30"')+input('Country','country','text',user!.country,'maxlength="100" '+(user!.status==='verified'?'readonly':''))+checkbox('Subscribe to network newsletters','newsletter',user!.newsletter)+btn('Save profile')))+extra+card('Two-factor authentication',user!.mfa_enabled?'<div class="alertbox good">Two-factor authentication is enabled.</div><p class="notice">Generate new recovery codes only if needed; previous codes will stop working.</p>'+form('recovery-codes',securityFields()+btn('Replace recovery codes','secondary')):'<p>'+e(t('An authenticator app gives you a code on your phone each time you sign in.'))+'</p><button type="button" class="primary setup-start" data-click="authenticator">'+e(t('Set up authenticator'))+'</button>')+card('Passkeys',keys.credentials.map((k:ApiRecord)=>'<details class="doc"><summary>'+e(k.label)+' · '+e(k.device_type==='multiDevice'?'Synced-capable':'Device-bound')+'</summary><p>Added '+e(date(k.created_at))+' · Last used '+e(date(k.last_used_at))+'</p>'+form('passkey-remove',hidden('id',k.id)+securityFields()+btn('Remove passkey','danger'))+'</details>').join('')+(keys.available&&user!.mfa_enabled&&user!.email_verified?'<p class="notice">After adding a passkey it is required for sign-in. Keep your authenticator and recovery codes safe; recovery resets all passkeys.</p>'+form('passkey-register',input('Passkey label','label','text','','required maxlength="80"')+securityFields()+btn('Add passkey')):'<p>Verify email and enroll an authenticator on a secure origin to add passkeys.</p>'))+card('Locale preferences',form('locale',select('Regional format','locale',(brandConfig.locales||[]).map(l=>option(l.code,l.label,l.code===locale())).join(''))+btn('Save locale')),'Regional settings apply to dates and interface labels. Some text remains in English.')+card('Change password',form('change-password',input('Current password','password','password','','required autocomplete="current-password"')+(user!.mfa_enabled?input('Authenticator code','code','text','','required inputmode="numeric" maxlength="6" autocomplete="one-time-code"'):'')+input('New password','new_password','password','','required minlength="12" maxlength="128" autocomplete="new-password"')+btn('Change password and sign out')))+card('Email preferences',form('notifications',prefs.map(p=>'<div class="doc">'+checkbox(p.label,'preference:'+p.code,p.email_enabled)+'<p class="notice">'+e(p.description)+'</p></div>').join('')+btn('Save email preferences')),'Security notices cannot be disabled.')+card('Active sessions',sessions.length?sessions.map(s=>row(t(s.current?'Current session':'Other session'),s.user_agent+' · Last active '+date(s.last_seen_at),s.current?chip('active'):form('revoke-session',hidden('id',s.id)+btn('Revoke','secondary')))).join('')+form('revoke-session',btn('Revoke all other sessions','secondary')):empty('No other sessions'))+'</div>';
 }
 let directory={q:'',offset:0},inspected:string|null=null;
 function searchBar(rows:{length:number}){
@@ -267,7 +268,27 @@ const biz=business({api,e,card,metric,header,row,chip,input,form,hidden,option,s
 const extra=plus(signal,{api,e,card,header,row,chip,input,form,hidden,option,select,btn,textArea,securityFields,money,units,date,checkbox});
 const safety=protection({api,e,t,header,card,row,form,hidden,btn,securityFields,checkbox,date,me:()=>user!,refreshSession});
 const pages:Record<string,()=>Promise<string|DashboardData>>={...safety.pages,...extra.pages,...biz.pages,...planner.pages,...svc.pages,assurance:assurancePage,privacy:privacyPage,'privacy-admin':privacyAdminPage,incidents:incidentsPage,governance:governancePage,exceptions:exceptionsPage,'access-reviews':accessReviewsPage,announcements:announcementsPage,operations:operationsPage,branding:brandingPage,sandbox:sandboxPage,'sandbox-admin':sandboxAdmin,statement:()=>statementPage(false),reconciliation:()=>statementPage(true),dashboard,documents:documentsPage,funds:fundsPage,purchases:purchasesPage,messages:messagesPage,news:newsPage,alerts:alertsPage,profile:profilePage,tickets:ticketsPage,members:membersPage,configuration:configurationPage,'finance-admin':financeAdmin,audit:auditPage,compliance:compliancePage,staff:staffPage,delivery:deliveryPage};
+function openAuthenticator(){
+ if(!user || (user.mfa_enabled && !user.recovery_only))return;
+ const recovery=user.recovery_only;
+ showSetup({
+  ...authenticatorLabels(brandConfig.display_name,user.email), recovery, t,
+  async begin(password){
+   const result=await api(recovery?'/mfa/recovery/setup':'/mfa/setup','POST',{password});
+   return result.secret;
+  },
+  async finish(code){
+   const result=await api(recovery?'/mfa/recovery/finish':'/mfa/enable','POST',{code});
+   if(signal.aborted)return;
+   showSetup(null);
+   // Display the one-time codes even if the subsequent session refresh fails.
+   showCodes(result.recoveryCodes);
+   await start();
+  }
+ });
+}
 async function render(){
+ showSetup(null);
  const id=++requestId;if(authToken||!user||user!.recovery_only||(user!.mfa_enabled&&(!user!.mfa_verified||(user!.passkey_enrolled&&user!.mfa_method!=='passkey')))){if(authMode==='register'&&!enrolment)authMode='login';authScreen();return;}
  const nav=(user!.role==='admin'?adminNav.filter(n=>!n[3]||n[3].split('|').some(can)):memberNav).filter(n=>!n[0].startsWith('sandbox')||user!.sandbox_enabled);
  view=planner.selectedInvoice()?'invoices':location.hash.slice(1)||section||'dashboard';if(!nav.some(n=>n[0]===view))view='dashboard';
@@ -280,6 +301,7 @@ window.addEventListener('hashchange',async()=>{safety.reset();extra.reset();biz.
 app.addEventListener('click',async event=>{
  const b=(event.target as Element).closest<HTMLElement>('[data-click]');if(!b)return;
  try{switch(b.dataset.click){
+ case 'authenticator':openAuthenticator();break;
  case 'auth-login':authMode='login';authToken=null;render();break;
  case 'forgot':authMode='forgot';render();break;
  case 'skip-content':event.preventDefault();document.querySelector<HTMLElement>('#content')?.focus();break;
@@ -303,11 +325,9 @@ document.addEventListener('submit',async event=>{
  case 'member-details':inspected=data.number||null;break;
  case 'register':await api('/register','POST',svc.registrationData(data));authMode='login';toast('Registration received. Sign in to continue.');break;
  case 'login':await api('/login','POST',data);await refreshSession();if(!planner.selectedInvoice()&&!section)location.hash='dashboard';break;
- case 'mfa-login':await api('/mfa/login','POST',data);await refreshSession();break;
+ case 'mfa-login':await api('/mfa/login','POST',{code:data.code.replace(/\s/g,'')});await refreshSession();break;
  case 'logout':directory={q:'',offset:0};inspected=null;authMode='login';await api('/logout','POST',{});await refreshSession();break;
  case 'profile':await api('/profile','PATCH',{...data,newsletter:!!data.newsletter});await refreshSession();break;
- case 'mfa-setup':{const d=await api('/mfa/setup','POST',data);document.querySelector('#mfa-enroll')!.innerHTML='<p>Enter this setup key in your authenticator app (time-based, six digits):</p><div class="secret">'+e(d.secret)+'</div>'+form('mfa-enable',input('Authenticator code','code','text','','required inputmode="numeric" maxlength="6"')+btn('Enable two-factor authentication'));f.reset();reload=false;break;}
- case 'mfa-enable':{const d=await api('/mfa/enable','POST',data);await refreshSession();await render();showCodes(d.recoveryCodes);reload=false;break;}
  case 'verify-request':await api('/account/verify-email/request','POST',{});toast('Verification email queued.');reload=false;break;
  case 'verify-email':await api('/account/verify-email','POST',data);authToken=null;authMode='login';await refreshSession();break;
  case 'forgot-password':await api('/account/password-reset/request','POST',data);toast('If eligible, reset instructions will be sent.');authMode='login';break;
@@ -315,8 +335,6 @@ document.addEventListener('submit',async event=>{
  case 'staff-accept':await api('/staff/invite/accept','POST',data);authToken=null;authMode='login';await refreshSession();break;
  case 'change-password':await api('/account/password','POST',data);await refreshSession();authMode='login';break;
  case 'recovery-start':await api('/mfa/recovery/start','POST',data);await refreshSession();break;
- case 'recovery-setup':{const d=await api('/mfa/recovery/setup','POST',data);document.querySelector('#mfa-enroll')!.innerHTML='<p>Enter this setup key in your authenticator app:</p><div class="secret">'+e(d.secret)+'</div>'+form('recovery-finish',input('New authenticator code','code','text','','required inputmode="numeric" maxlength="6"')+btn('Confirm new authenticator'));f.reset();reload=false;break;}
- case 'recovery-finish':{const d=await api('/mfa/recovery/finish','POST',data);await refreshSession();await render();showCodes(d.recoveryCodes);reload=false;break;}
  case 'recovery-codes':{const d=await api('/mfa/recovery-codes','POST',data);f.reset();showCodes(d.recoveryCodes);reload=false;break;}
  case 'revoke-session':await api('/account/sessions/revoke','POST',data);break;
  case 'notifications':{const prefs:Record<string,boolean>={};for(const el of f.querySelectorAll<HTMLInputElement>('input[name^="preference:"]'))prefs[el.name.slice(11)]=el.checked;await api('/account/notifications','PATCH',{preferences:prefs});break;}

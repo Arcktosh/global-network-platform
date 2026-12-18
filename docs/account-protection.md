@@ -4,6 +4,24 @@
 
 > This guide covers the features introduced in phase 12. Its migration notes describe that upgrade. For a new release, apply the complete migration set using the current release procedure.
 
+## Set up two-factor authentication
+
+An authenticator is an app on your phone that gives you a six-digit code. You use this code together with your password when you sign in.
+
+1. Open **Profile & security**. Under **Two-factor authentication**, select **Set up authenticator**.
+2. Get your phone ready. If you already use an authenticator app, you can keep using it. Otherwise, open **I need help getting an authenticator app**. Choose Google Play on Android or the App Store on iPhone. Check that the app is Google Authenticator by Google, install it and open it.
+3. Return to the portal, enter your portal password and select **Show QR code**.
+4. If the portal is open on a computer or tablet, open your phone’s authenticator app. Tap **+**, choose **Scan a QR code**, allow camera access and point the phone at the square on the screen.
+5. If the portal is open on the same phone, choose **Use a setup key** instead. Copy the key, switch to your authenticator and tap **+**. Choose **Enter a setup key**, enter the account name shown, paste the key and choose **Time based**. Tap **Add** and switch back to the portal.
+6. Select **I can see a six-digit code**. Enter the code beside your account in the app. Select **Enable two-factor authentication**. The code changes every 30 seconds. If it expires, use the next one.
+7. Write down your eight recovery codes. Keep them in a safe place away from your phone. Each one works once. Keep your authenticator app installed.
+
+Keep the QR code, setup key, sign-in codes and recovery codes private. Never send them to support. If a code fails, check that your phone sets the time automatically and that you selected the right account.
+
+### Replace a lost phone
+
+Sign in with your password, select **Use a recovery code** and enter one unused recovery code. Select **Set up new authenticator** and follow the same steps. After confirmation, save the new recovery codes. Your previous recovery codes and passkeys no longer work. Contact support for identity recovery if you have lost both your phone and your codes.
+
 ## Member response
 
 Open **Account protection** using the shield in the header or use **Find a page**. Ctrl+K or Cmd+K focuses search. Search works with translated page names and ignores accents. The mobile menu closes with Escape. Staff only see pages allowed by their permissions.

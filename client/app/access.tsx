@@ -97,17 +97,12 @@ export function AccessScreen({ brand, user, mode, token, enrolment, t }: Access)
     );
   } else if (user?.recovery_only) {
     heading = 'Replace authenticator';
-    description = 'This limited recovery session cannot access account information or financial functions.';
+    description = 'You can only replace your authenticator here. Your accounts stay locked until you finish.';
     form = (
       <>
-        <form className="form" data-action="recovery-setup">
-          <label>
-            {t('Confirm password')}
-            <input name="password" type="password" autoComplete="current-password" required />
-          </label>
-          {submit('Set up new authenticator')}
-        </form>
-        <div id="mfa-enroll" />
+        <button type="button" className="primary full" data-click="authenticator">
+          {t('Set up new authenticator')}
+        </button>
         {logout}
       </>
     );
@@ -115,7 +110,9 @@ export function AccessScreen({ brand, user, mode, token, enrolment, t }: Access)
     heading = 'Verify sign-in';
     description = user.passkey_enrolled
       ? 'Verify using your enrolled passkey. If lost, a recovery code resets all enrolled passkeys.'
-      : 'Use your authenticator or a saved single-use recovery code.';
+      : user.mfa_recovery_required
+        ? 'Use another saved recovery code to continue replacing your authenticator.'
+        : 'Open your authenticator app and enter the six digits beside your account. If the code changes, use the new one.';
     form = (
       <>
         {!user.mfa_recovery_required && (
@@ -123,14 +120,21 @@ export function AccessScreen({ brand, user, mode, token, enrolment, t }: Access)
             {!user.passkey_enrolled && (
               <label>
                 {t('Authenticator code')}
-                <input name="code" inputMode="numeric" maxLength={6} autoComplete="one-time-code" required />
+                <input
+                  name="code"
+                  inputMode="numeric"
+                  pattern="[0-9]{3} ?[0-9]{3}"
+                  maxLength={7}
+                  autoComplete="one-time-code"
+                  required
+                />
               </label>
             )}
             {submit(user.passkey_enrolled ? 'Sign in with passkey' : 'Verify sign-in')}
           </form>
         )}
         <details className="doc">
-          <summary>Use a recovery code</summary>
+          <summary>{t('Use a recovery code')}</summary>
           <form className="form" data-action="recovery-start">
             <label>
               {t('Recovery code')}

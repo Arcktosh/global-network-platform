@@ -274,3 +274,34 @@ button,a,input,select,textarea{transition:none}}
 .dashboard-layout>.card{align-self:start}
 @media(max-width:900px){.dashboard-shortcuts{grid-template-columns:1fr}.dashboard-shortcut{padding:13px 14px}}
 @media(max-width:760px){.dashboard-shortcuts{grid-template-columns:1fr;gap:9px}.dashboard-shortcut{padding:12px}.member-progress{padding:12px}}
+
+/* Authenticator setup */
+.setup-start{margin-top:14px}
+.setup-dialog{width:min(94vw,520px);max-height:92dvh;padding:clamp(18px,4vw,32px);color:var(--ink);overflow-wrap:anywhere}
+.setup-dialog[open],.setup-dialog form{display:grid;gap:14px}
+.setup-dialog[open]{grid-template-columns:minmax(0,1fr)}
+body:has(.setup-dialog[open]){overflow:hidden}
+.setup-dialog h2{margin:0;font-size:1.55rem;line-height:1.25;outline:none}
+.setup-dialog h2 small{display:block;font-size:1rem;color:var(--accent);margin-bottom:6px;letter-spacing:normal}
+.setup-steps{display:flex;gap:6px}
+.setup-steps span{height:5px;background:#e3ecea;flex:1;border-radius:4px}
+.setup-steps .done{background:var(--accent)}
+.setup-dialog :is(p,label,li,button,input,summary,dl),#dialog-content>.codes-help{font-size:16px;line-height:1.5}
+.setup-dialog p,#dialog-content>.codes-help{color:#384e54}
+.setup-dialog button{min-height:46px;white-space:normal}
+.setup-dialog :is(details,.setup-private,.setup-details){padding:14px;background:#f0f7f5;border-radius:12px}
+.setup-dialog summary{cursor:pointer;font-weight:650}
+.setup-dialog ol{margin:12px 0 0;padding-inline-start:22px}
+.setup-dialog li+li{margin-top:10px}
+.setup-stores a,.setup-dialog .link-button{font-weight:650;text-decoration:underline;text-underline-offset:3px}
+.setup-stores a{display:block;padding-block:10px}
+.setup-dialog canvas{width:min(100%,256px);height:auto;justify-self:center;image-rendering:pixelated;border:1px solid var(--border);border-radius:12px}
+.setup-dialog .setup-details,.setup-dialog dd{margin:0}
+.setup-dialog dt{font-weight:700}
+.setup-dialog dd+dt{margin-top:10px}
+.setup-details .secret{display:block;background:white;padding:10px;font-size:17px;user-select:all}
+.setup-dialog [name=code]{font-size:24px;text-align:center;letter-spacing:.18em;font-variant-numeric:tabular-nums}
+.setup-dialog .setup-cancel{color:#3a5256}
+.setup-dialog [role=alert]{color:#932e32;font-weight:600}
+.setup-dialog [role=status]:empty{display:none}
+#dialog-content>.codes-help{margin-bottom:15px}

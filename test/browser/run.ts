@@ -53,11 +53,21 @@ run('src/monitor.js',{MONITOR_DATABASE_URL:monitor.href});
 run('scripts/recovery-smoke.js');
 // Exercise the compiled hosted entry point. Compose separately tests the standalone listener.
 process.env.VERCEL='1';
-const {default:handler}=await import('../../src/server.js');
+const {default:handler,createApp}=await import('../../src/server.js');
 if (!handler) throw new Error('Missing hosted Express handler');
 const {pool}=await import('../../src/db.js');
-const server=handler.listen(3100,'127.0.0.1');
+// Give each suite a fresh request budget, using the same limits as the live application.
+async function runSuite(app: ReturnType<typeof createApp>, exercise: () => Promise<unknown>) {
+ const server=app.listen(3100,'127.0.0.1');
+ try {
+  await once(server,'listening');
+  await exercise();
+ } finally {
+  await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+ }
+}
 try{
- await once(server,'listening');
- await import('./flows.js');
-}finally{server.close();await pool.end();}
+ await runSuite(handler,()=>import('./flows.js'));
+ // Use the disposable member created during registration in flows.
+ await runSuite(createApp(),()=>import('./authenticator.js'));
+}finally{await pool.end();}
