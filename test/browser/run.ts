@@ -51,9 +51,12 @@ const monitor=new URL(owner);monitor.username='gnp_monitor';monitor.password='sy
 execFileSync(process.execPath,['src/deployment-check.js','monitor'],{stdio:'inherit',env:{PATH:env.PATH,MONITOR_DATABASE_URL:monitor.href}});
 run('src/monitor.js',{MONITOR_DATABASE_URL:monitor.href});
 run('scripts/recovery-smoke.js');
-const {createApp}=await import('../../src/server.js');
+// Exercise the compiled hosted entry point. Compose separately tests the standalone listener.
+process.env.VERCEL='1';
+const {default:handler}=await import('../../src/server.js');
+if (!handler) throw new Error('Missing hosted Express handler');
 const {pool}=await import('../../src/db.js');
-const server=createApp().listen(3100,'127.0.0.1');
+const server=handler.listen(3100,'127.0.0.1');
 try{
  await once(server,'listening');
  await import('./flows.js');
