@@ -2,7 +2,7 @@
 
 ## Release
 
-Follow the backup, restricted login, maintenance and recovery procedures in [PHASE7.md](PHASE7.md). Install locked dependencies with npm ci --ignore-scripts. Run migration 012 during maintenance and reapply the restricted grants. Deploy the web and operations services together. Existing single-item store invoices receive order lines from recorded quantities and amounts. Existing plans keep their original terms. The supplied deployment keeps internal transfers, practice purchases and the crypto gateway off.
+Follow the backup, restricted login, maintenance and recovery procedures in [PHASE7.md](PHASE7.md). Install locked dependencies with `npm ci --ignore-scripts` and compile with `npm run build`. Run migration 012 during maintenance and reapply the restricted grants. Deploy the web and operations services together. Existing single-item store invoices receive order lines from recorded quantities and amounts. Existing plans keep their original terms. The supplied deployment keeps internal transfers, practice purchases and the crypto gateway off.
 
 After upgrade, compare journal entries, asset balances, active plans and invoice lines against the previous snapshot. Check the application and monitor logins, key verification and heartbeat. Keep payment operations paused during recovery. Review [SECURITY.md](SECURITY.md) before considering any real funds.
 

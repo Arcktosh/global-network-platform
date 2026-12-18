@@ -5,7 +5,7 @@ This release adds opt-in WebAuthn passkey sign-in, localized regional preference
 ## Upgrade
 
 1. Back up and verify restore using PHASE3.md. Stop HTTP and workers during schema migration.
-2. Run `npm ci --ignore-scripts` and `npm run migrate` with migration-owner credentials. Migration 005 preserves prior financial tables/journal and backfills the session MFA method; existing MFA is retained. Existing members receive en-ZA regional formatting by default.
+2. Run `npm ci --ignore-scripts`, `npm run build` and `npm run migrate` with migration-owner credentials. Migration 005 preserves prior financial tables/journal and backfills the session MFA method; existing MFA is retained. Existing members receive en-ZA regional formatting by default.
 3. Reapply `db/permissions.sql` and `db/monitor_permissions.sql` as the database owner. Existing mail role grants remain unchanged. Runtime SELECT on migration names permits the readiness check. The server will not start without all required migration names and relevant read grants.
 4. Start with `ENABLE_GATEWAY=false`, `ENABLE_PURCHASE_SANDBOX=false`, `ALLOW_UNSCANNED_DEMO=false`. Confirm `/readyz` returns HTTP 200 / true.
 

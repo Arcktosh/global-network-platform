@@ -11,9 +11,10 @@ file="${1:?Provide encrypted backup file}"
 test -r "$file"
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 bash "$root/scripts/verify-backup.sh" "$file"
+test -r "$root/dist/scripts/verify-restore.js" || { echo "Run npm run build before the restore drill" >&2; exit 1; }
 : "${DATA_KEY:?Supply the separately protected original data key for the isolated drill}"
 # create fails if the target already exists; do not drop any existing DB.
 createdb "$RESTORE_DRILL_DATABASE"
 age --decrypt --identity "$RESTORE_AGE_IDENTITY" "$file" | pg_restore --exit-on-error --single-transaction --no-owner --no-acl --dbname="$RESTORE_DRILL_DATABASE"
-PGDATABASE="$RESTORE_DRILL_DATABASE" node "$root/scripts/verify-restore.mjs"
+PGDATABASE="$RESTORE_DRILL_DATABASE" node "$root/dist/scripts/verify-restore.js"
 echo 'Restore validation passed. Target remains isolated. Recreate restricted roles/grants and validate application startup before recording deployment acceptance.'

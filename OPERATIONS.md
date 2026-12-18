@@ -5,7 +5,7 @@ This release deliberately leaves the cryptocurrency settlement provider unimplem
 ## Upgrade existing installation
 
 1. Back up the database and data encryption key securely; verify restore procedure. Stop the web service and workers during the upgrade.
-2. With the migration owner connection, run `npm ci --ignore-scripts` and `npm run migrate`. Migration 003 is additive except for two deliberate policy changes: existing verified **members** return to pending for reassessment, and new registrations default to newsletter opt-out. Existing admins receive the non-web-assignable owner role. Do not change prior migration files.
+2. With the migration owner connection, run `npm ci --ignore-scripts`, `npm run build` and `npm run migrate`. Migration 003 is additive except for two deliberate policy changes: existing verified **members** return to pending for reassessment, and new registrations default to newsletter opt-out. Existing admins receive the non-web-assignable owner role. Do not change prior migration files.
 3. Reapply `db/permissions.sql` as the database owner for the `gnp_runtime` role. Do not run the HTTP service as the database owner. Configure a separate PostgreSQL `gnp_mail` login and apply `db/mail_permissions.sql` for email processing.
 4. Provision at least two trusted owners offline using `npm run admin:create` with distinct identities and strong bootstrap passwords. Owner privileges cannot be assigned, removed or suspended through the web staff UI. Enroll individual authenticators and save recovery codes separately.
 5. Configure email delivery in a non-production environment; verify messages, TLS, sender authentication and opt-out before enabling real delivery. Test with synthetic documents and accounts.

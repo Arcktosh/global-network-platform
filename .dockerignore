@@ -7,3 +7,11 @@
 !db/**
 !public/
 !public/**
+!tsconfig*.json
+!scripts/
+!scripts/*.ts
+!test/
+!test/*.ts
+!test/browser/
+!test/browser/*.ts
+**/node_modules/

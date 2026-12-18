@@ -2,7 +2,7 @@
 
 ## Upgrade
 
-Back up and test restoration before deployment. Stop the application and workers, run `npm ci --ignore-scripts` and `npm run migrate` as documented in OPERATIONS.md, then reapply `db/permissions.sql` as the migration owner. Migration 004 adds tables, grants and support metadata; it does not alter live balances or existing journal records. Old threads receive the initial Normal priority and first-response due date; historical first response is derived from the first staff message.
+Back up and test restoration before deployment. Stop the application and workers, run `npm ci --ignore-scripts`, `npm run build` and `npm run migrate` as documented in OPERATIONS.md, then reapply `db/permissions.sql` as the migration owner. Migration 004 adds tables, grants and support metadata; it does not alter live balances or existing journal records. Old threads receive the initial Normal priority and first-response due date; historical first response is derived from the first staff message.
 
 ## Practice purchase lifecycle
 
