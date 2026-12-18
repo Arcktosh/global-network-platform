@@ -36,8 +36,24 @@ jobs:
         run: |
           npm ci --prefix test/browser --ignore-scripts
           node test/browser/run.mjs
-      - name: Validate Compose and build restricted image
+      - name: Start restricted Compose release with disposable PostgreSQL
+        timeout-minutes: 5
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
+          set -euo pipefail
           umask 077
-          touch deploy/{web,migrate,operations,monitor,mail}.env
-          bash scripts/release.sh --build-only
+          docker exec "$PG_CONTAINER" createdb -U test gnp_compose
+          network=$(docker inspect --format '{{range $name,$net := .NetworkSettings.Networks}}{{$name}}{{end}}' "$PG_CONTAINER")
+          # Attach only this ephemeral checkout to the CI service network.
+          printf '\nnetworks:\n  default:\n    external: true\n    name: %s\n' "$network" >> compose.yml
+          echo MIGRATION_DATABASE_URL=postgres://test:test@postgres:5432/gnp_compose > deploy/migrate.env
+          echo MONITOR_DATABASE_URL=postgres://gnp_monitor:synthetic-monitor-only@postgres:5432/gnp_compose > deploy/monitor.env
+          printf 'DATABASE_URL=postgres://gnp_runtime:synthetic-runtime-only@postgres:5432/gnp_compose\nAPP_ORIGIN=https://release.invalid\nTRUST_PROXY=true\nDATA_KEY=%s\n' "$(openssl rand -base64 32)" > deploy/web.env
+          cp deploy/web.env deploy/operations.env
+          touch deploy/mail.env
+          trap 'docker compose --profile jobs down' EXIT
+          bash scripts/release.sh
+          docker compose --profile jobs run --rm --no-deps operations
+          docker compose --profile jobs run --rm --no-deps monitor
+          LOAD_TEST_CONFIRM=YES npm run load:check

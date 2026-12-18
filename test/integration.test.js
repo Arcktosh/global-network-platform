@@ -11,7 +11,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  // Run only against a disposable database. Synthetic scanner and provider; no real funds.
  const scanner=net.createServer(socket=>{let b=Buffer.alloc(0);socket.on('data',c=>{b=Buffer.concat([b,c]);if(b.length>14&&b.subarray(-4).equals(Buffer.alloc(4)))socket.write('stream: OK\0')})});
  await new Promise(r=>scanner.listen(0,'127.0.0.1',r)); t.after(()=>scanner.close());
- Object.assign(process.env,{DATABASE_URL:process.env.TEST_DATABASE_URL,NODE_ENV:'production',APP_ORIGIN:'https://test.example',DATA_KEY:Buffer.alloc(32,5).toString('base64'),GATEWAY_SECRET:Buffer.alloc(32,9).toString('base64'),ENABLE_GATEWAY:'true',CLAMD_PORT:String(scanner.address().port),CLAMD_HOST:'127.0.0.1'});
+ Object.assign(process.env,{DATABASE_URL:process.env.TEST_DATABASE_URL,MIGRATION_DATABASE_URL:process.env.TEST_DATABASE_URL,NODE_ENV:'production',APP_ORIGIN:'https://test.example',DATA_KEY:Buffer.alloc(32,5).toString('base64'),GATEWAY_SECRET:Buffer.alloc(32,9).toString('base64'),ENABLE_GATEWAY:'true',CLAMD_PORT:String(scanner.address().port),CLAMD_HOST:'127.0.0.1'});
  const migration=spawnSync(process.execPath,['src/migrate.js'],{env:process.env,encoding:'utf8'});assert.equal(migration.status,0,migration.stderr);
  const pool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL});
  await pool.query("CREATE ROLE gnp_runtime LOGIN PASSWORD 'synthetic-runtime-only'");
@@ -286,6 +286,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  assert.equal((await monitor.query('SELECT integrity_exceptions FROM governance_health')).rows[0].integrity_exceptions,0);
  await assert.rejects(monitor.query('SELECT * FROM finance_order_reviews'),/permission denied/);
  await assert.rejects(monitor.query('SELECT * FROM journal'),/permission denied/);
+ await assert.rejects(monitor.query('SELECT * FROM assurance_policy_changes'),/permission denied/);
  const {readHealth}=await import('../src/monitoring.js');
  const {checkRole,checkRuntime}=await import('../src/deployment-check.js');
  const {assertReady}=await import('../src/readiness.js');
