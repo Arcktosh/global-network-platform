@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import net from 'node:net';
-import {spawnSync} from 'node:child_process';
+import {spawnSync,spawn} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
-test('member recovery, role controls, dual compliance approval, email queue and ledger regression', {skip:!process.env.TEST_DATABASE_URL,timeout:90000},async t=>{
+test('account, role, compliance, communication, ledger and isolated commerce integration', {skip:!process.env.TEST_DATABASE_URL,timeout:90000},async t=>{
  // Run only against a disposable database. Synthetic scanner and provider; no real funds.
  const scanner=net.createServer(socket=>{let b=Buffer.alloc(0);socket.on('data',c=>{b=Buffer.concat([b,c]);if(b.length>14&&b.subarray(-4).equals(Buffer.alloc(4)))socket.write('stream: OK\0')})});
  await new Promise(r=>scanner.listen(0,'127.0.0.1',r)); t.after(()=>scanner.close());
@@ -23,7 +23,7 @@ test('member recovery, role controls, dual compliance approval, email queue and 
  const sec=await import('../src/security.js'),{post,accounts}=await import('../src/finance.js'),{decodeMail}=await import('../src/mail.js'),{processOne,closeMailPool}=await import('../src/mail-worker.js');
  const server=createApp().listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
  t.after(async()=>{await new Promise(r=>server.close(r));await runtimePool.end();await closeMailPool();await pool.end()});
- const base='http://127.0.0.1:'+server.address().port,tag=randomUUID().slice(0,8),password='integration-test-password';
+ let base='http://127.0.0.1:'+server.address().port;const tag=randomUUID().slice(0,8),password='integration-test-password';
  const tick=()=>Math.floor(Date.now()/30000);
  class Client{
   cookie='';csrf='';
@@ -180,5 +180,91 @@ test('member recovery, role controls, dual compliance approval, email queue and 
  assert(!await one(pool,"SELECT id FROM mail_outbox WHERE status IN ('sent','cancelled') AND payload IS NOT NULL"));
  await other.call('/account/sessions/revoke','POST',{id:before[0].id});
  assert((await member.call('/account/sessions')).length>=1);
+
+ // Operational workflows: staff-only notes, assignment / SLA, scheduled publishing and statements.
+ const cfg=await admin.call('/admin/support/config');
+ await admin.call('/admin/threads/'+thread.id+'/assign','POST',{priority_id:cfg.priorities.find(p=>p.label==='Urgent').id,assigned_to:adminMfa.id});
+ await admin.call('/admin/threads/'+thread.id+'/notes','POST',{body:'Staff-only fixture'});
+ assert((await admin.call('/threads/'+thread.id)).notes.some(n=>n.body==='Staff-only fixture'));
+ assert.equal((await member.call('/threads/'+thread.id)).notes,undefined);
+ await member.call('/admin/threads/'+thread.id+'/notes','POST',{body:'Unauthorized'},403);
+ await support.call('/admin/support/config','GET',undefined,403);
+ const scheduled=await admin.call('/admin/news','POST',{title:'Scheduled fixture',body:'Scheduled content'});
+ await admin.call('/admin/news/'+scheduled.id+'/schedule','POST',{scheduled_at:new Date(Date.now()+3600000).toISOString()});
+ assert(!(await member.call('/news')).some(n=>n.id===scheduled.id));
+ await admin.call('/admin/news','POST',{id:scheduled.id,title:'Edit scheduled',body:'Should fail'},409);
+ await pool.query("UPDATE newsletters SET scheduled_at=now()-interval '1 second' WHERE id=$1",[scheduled.id]);
+ const {publishDue}=await import('../src/news-publisher.js');
+ assert.equal((await Promise.all([publishDue(),publishDue()])).reduce((a,b)=>a+b,0),1);
+ assert((await member.call('/news')).some(n=>n.id===scheduled.id));
+ const statement=await member.call('/finance/statement');
+ assert(statement.entries.some(j=>j.kind==='deposit'));assert(statement.totals.some(j=>j.kind==='vault'));
+ assert.equal((await other.call('/finance/statement')).entries.length,0);
+ await member.call('/finance/statement?from=2025-01-01&to=2026-12-01','GET',undefined,400);
+ const reconciliation=await admin.call('/admin/finance/reconciliation');assert(reconciliation.rows.every(r=>r.mismatched_accounts===0));
+ await member.call('/admin/finance/reconciliation','GET',undefined,403);
+ const download=await fetch(base+'/api/finance/statement?format=csv',{headers:{Cookie:member.cookie}});assert.equal(download.status,200);assert((await download.text()).includes('atomic_amount'));
+
+ // Targeted announcements are consent-independent operational in-app alerts, never mail.
+ const audiences=await admin.call('/admin/announcements');assert(audiences.audiences.some(a=>a.code==='verified'));
+ const announcement={title:'Verified fixture alert',body:'Operational alert',audience_code:'verified',key:randomUUID()};
+ const published=await admin.call('/admin/announcements','POST',announcement,201);
+ assert.equal((await admin.call('/admin/announcements','POST',announcement,201)).id,published.id);
+ await admin.call('/admin/announcements','POST',{...announcement,body:'Changed'},409);
+ assert.equal((await member.call('/alerts')).filter(a=>a.title===announcement.title).length,1);
+ assert(!(await other.call('/alerts')).some(a=>a.title===announcement.title));
+ await member.call('/admin/announcements','GET',undefined,403);
+ await admin.call('/admin/branding','POST',{display_name:'Fixture Network',member_label:'Fixture services'});
+ assert.equal((await member.call('/branding')).display_name,'Fixture Network');
+ await support.call('/admin/branding','POST',{display_name:'Unauthorized',member_label:'Unauthorized'},403);
+ assert.equal((await admin.call('/admin/operations')).ledger_mismatches,0);
+ await pool.query("CREATE ROLE gnp_monitor LOGIN PASSWORD 'synthetic-monitor-only'");
+ await pool.query(await readFile(new URL('../db/monitor_permissions.sql',import.meta.url),'utf8'));
+ const monitorUrl=new URL(process.env.TEST_DATABASE_URL);monitorUrl.username='gnp_monitor';monitorUrl.password='synthetic-monitor-only';
+ const monitor=new pg.Client({connectionString:monitorUrl.toString()});await monitor.connect();
+ try{assert.equal((await monitor.query('SELECT ledger_mismatches FROM operations_health')).rows[0].ledger_mismatches,0);
+ await assert.rejects(monitor.query('SELECT email FROM users'),/permission denied/);
+ await assert.rejects(monitor.query('SELECT * FROM journal'),/permission denied/);}
+ finally{await monitor.end();}
+ // Production and gateway service never expose sandbox routes.
+ await member.call('/sandbox','GET',undefined,404);
+ const invalidConfig=spawnSync(process.execPath,['--input-type=module','-e',"await import('./src/config.js')"],{env:{...process.env,ENABLE_PURCHASE_SANDBOX:'true'},encoding:'utf8'});
+ assert.notEqual(invalidConfig.status,0);
+ // Start a separate non-production instance pointed at the disposable fixture DB.
+ const child=spawn(process.execPath,['--input-type=module','-e',"import {createApp} from './src/server.js'; const s=createApp().listen(0,'127.0.0.1',()=>console.log('SANDBOX_PORT='+s.address().port));"],{env:{...process.env,NODE_ENV:'test',ENABLE_GATEWAY:'false',ENABLE_PURCHASE_SANDBOX:'true'},stdio:['ignore','pipe','pipe']});
+ let output='',stderr='';child.stderr.on('data',c=>stderr+=c);
+ const port=await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Sandbox startup timeout '+stderr)),10000);child.on('exit',code=>{clearTimeout(timeout);reject(Error('Sandbox exit '+code+' '+stderr))});child.stdout.on('data',c=>{output+=c;const match=output.match(/SANDBOX_PORT=(\d+)/);if(match){clearTimeout(timeout);resolve(match[1]);}})});
+ t.after(()=>child.kill());base='http://127.0.0.1:'+port;
+ for(const c of [admin,member,other,support])c.cookie=c.cookie.replace('__Host-gnp=','gnp=');
+ const liveBefore=(await pool.query('SELECT count(*)::int AS n FROM journal')).rows[0].n;
+ await member.call('/sandbox/start','POST',{});await member.call('/sandbox/start','POST',{});
+ assert.equal((await member.call('/sandbox')).balances.vault,'10000');
+ const transfer={amount:'500',direction:'vault_to_payment',key:randomUUID()};
+ await member.call('/sandbox/transfer','POST',transfer);await member.call('/sandbox/transfer','POST',transfer);
+ await member.call('/sandbox/transfer','POST',{...transfer,amount:'501'},409);
+ assert.equal((await member.call('/sandbox')).balances.payment,'500');
+ const sm=await admin.call('/admin/sandbox/merchants','POST',{name:'Practice merchant',active:true});
+ const sp=await admin.call('/admin/sandbox/products','POST',{merchant_id:sm.id,title:'Practice product',description:'Synthetic only',price:'200',active:true});
+ await member.call('/sandbox/orders','POST',{product:sp.id,price:'199',key:randomUUID()},409);
+ const buy={product:sp.id,price:'200',key:randomUUID()};
+ const so=await member.call('/sandbox/orders','POST',buy,201);
+ assert.equal((await member.call('/sandbox/orders','POST',buy,201)).id,so.id);
+ await other.call('/sandbox/orders/'+so.id+'/cancel','POST',{},404);
+ await support.call('/admin/sandbox','GET',undefined,403);
+ await admin.call('/admin/sandbox/orders/'+so.id+'/transition','POST',{status:'settled'});
+ await member.call('/sandbox/orders/'+so.id+'/cancel','POST',{},409);
+ const dispute=await member.call('/sandbox/orders/'+so.id+'/dispute','POST',{reason:'Synthetic refund'},201);
+ await admin.call('/admin/sandbox/disputes/'+dispute.id+'/decide','POST',{decision:'approved',note:'Fixture approved'});
+ await admin.call('/admin/sandbox/disputes/'+dispute.id+'/decide','POST',{decision:'approved',note:'Duplicate'},409);
+ const so2=await member.call('/sandbox/orders','POST',{...buy,key:randomUUID()},201);
+ await member.call('/sandbox/orders/'+so2.id+'/cancel','POST',{});
+ assert.deepEqual((await member.call('/sandbox')).balances,{vault:'9500',payment:'500',hold:'0',spent:'0'});
+ // Two concurrent transfers cannot spend the same balance.
+ const race=await Promise.allSettled([member.call('/sandbox/transfer','POST',{amount:'400',direction:'payment_to_vault',key:randomUUID()}),member.call('/sandbox/transfer','POST',{amount:'400',direction:'payment_to_vault',key:randomUUID()})]);
+ assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal((await member.call('/sandbox')).balances.payment,'100');
+ assert.equal((await pool.query('SELECT count(*)::int AS n FROM journal')).rows[0].n,liveBefore);
+ await assert.rejects(runtimePool.query('UPDATE sandbox_journal SET amount=1'),/permission denied/);
+ await assert.rejects(pool.query('DELETE FROM sandbox_journal'),/immutable/);
 
 });

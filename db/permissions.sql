@@ -26,3 +26,18 @@ GRANT INSERT,UPDATE ON compliance_risk_levels,compliance_checks TO gnp_runtime;
 REVOKE ALL ON mail_outbox FROM gnp_runtime;
 GRANT INSERT(id,user_id,recipient,kind,payload,newsletter_id,token_id,staff_invite_id,notification_kind) ON mail_outbox TO gnp_runtime;
 GRANT SELECT(id,user_id,newsletter_id,kind,status,attempts,created_at,next_attempt_at,sent_at,last_error) ON mail_outbox TO gnp_runtime;
+
+-- Phase 3 isolated commerce and operations.
+GRANT SELECT ON sandbox_policy,sandbox_merchants,sandbox_products,sandbox_wallets,sandbox_orders,sandbox_journal,sandbox_commands,sandbox_disputes,support_priorities,support_notes TO gnp_runtime;
+GRANT INSERT ON sandbox_merchants,sandbox_products,sandbox_wallets,sandbox_orders,sandbox_journal,sandbox_commands,sandbox_disputes,support_priorities,support_notes TO gnp_runtime;
+GRANT UPDATE(name,active) ON sandbox_merchants TO gnp_runtime;
+GRANT UPDATE(title,description,price,active) ON sandbox_products TO gnp_runtime;
+GRANT UPDATE(status,updated_at) ON sandbox_orders TO gnp_runtime;
+GRANT UPDATE(status,decision_note,decided_by,decided_at) ON sandbox_disputes TO gnp_runtime;
+GRANT UPDATE(label,response_hours,active,sort_order) ON support_priorities TO gnp_runtime;
+-- PostgreSQL row locks require UPDATE privilege on at least one column.
+GRANT UPDATE(created_at) ON sandbox_wallets TO gnp_runtime;
+GRANT SELECT ON announcement_audiences,announcements,platform_brand,operations_health TO gnp_runtime;
+GRANT INSERT ON announcements TO gnp_runtime;
+GRANT UPDATE(recipient_count) ON announcements TO gnp_runtime;
+GRANT UPDATE(display_name,member_label) ON platform_brand TO gnp_runtime;

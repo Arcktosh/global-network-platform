@@ -8,6 +8,9 @@ import {authRoutes,loadSession,csrf} from './auth.js';
 import {documentRoutes} from './documents.js';
 import {communicationRoutes} from './communication.js';
 import {financeRoutes,gatewayRoutes} from './finance.js';
+import {operationsRoutes} from './operations.js';
+import {statementRoutes} from './statements.js';
+import {sandboxRoutes} from './sandbox.js';
 import {staffRoutes} from './staff.js';
 import {complianceRoutes} from './compliance.js';
 export function createApp(){
@@ -26,6 +29,9 @@ export function createApp(){
  documentRoutes(app,limit(60000,8));
  communicationRoutes(app);
  financeRoutes(app,limit(60000,10));
+ sandboxRoutes(app,limit(60000,30));
+ statementRoutes(app);
+ operationsRoutes(app);
  app.get('/healthz',async(req,res)=>{await pool.query('SELECT 1');res.json({ok:true})});
  app.use(express.static(fileURLToPath(new URL('../public/',import.meta.url)),{index:'index.html',maxAge:0}));
  app.use((req,res)=>res.status(404).json({error:'Not found'}));

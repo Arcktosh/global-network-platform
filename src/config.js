@@ -2,6 +2,8 @@ import 'dotenv/config';
 const prod = process.env.NODE_ENV === 'production';
 const demo = process.env.ALLOW_UNSCANNED_DEMO === 'true';
 const gateway = process.env.ENABLE_GATEWAY === 'true';
+const sandbox = process.env.ENABLE_PURCHASE_SANDBOX === 'true';
+if (sandbox && (prod || gateway)) throw new Error('Purchase sandbox is restricted to non-production with gateway disabled');
 const key = Buffer.from(process.env.DATA_KEY || '', 'base64');
 const secret = Buffer.from(process.env.GATEWAY_SECRET || '', 'base64');
 const origin = new URL(process.env.APP_ORIGIN || 'http://localhost:3000');
@@ -10,4 +12,4 @@ if (prod && origin.protocol !== 'https:') throw new Error('HTTPS origin required
 if (gateway && (!prod || secret.length < 32 || demo)) throw new Error('Gateway requires production mode, HTTPS and a separate 32+ byte secret');
 if (prod && demo) throw new Error('Demo scanning cannot run in production');
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL required');
-export const config = { prod, demo, gateway, key, secret, origin: origin.origin, port: Number(process.env.PORT || 3000), trustProxy: process.env.TRUST_PROXY === 'true', database: process.env.DATABASE_URL, clamdHost: process.env.CLAMD_HOST || '127.0.0.1', clamdPort: Number(process.env.CLAMD_PORT || 3310) };
+export const config = { prod, demo, gateway, sandbox, key, secret, origin: origin.origin, port: Number(process.env.PORT || 3000), trustProxy: process.env.TRUST_PROXY === 'true', database: process.env.DATABASE_URL, clamdHost: process.env.CLAMD_HOST || '127.0.0.1', clamdPort: Number(process.env.CLAMD_PORT || 3310) };
