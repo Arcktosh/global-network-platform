@@ -58,6 +58,8 @@ export type Reply<Path extends string> = Path extends keyof Responses ? Response
  Path extends `${ListEndpoint}?${string}` ? ApiRecord[] : ApiRecord;
 export type Result<P extends string, M extends string> = M extends 'GET' ? Reply<P> :
  P extends '/account/passkeys/register/options' ? PublicKeyCredentialCreationOptionsJSON :
+ P extends '/mfa/setup' | '/mfa/recovery/setup' ? {secret:string} :
+ P extends '/mfa/enable' | '/mfa/recovery/finish' ? {recoveryCodes:string[]} :
  P extends '/mfa/passkey/options' ? PublicKeyCredentialRequestOptionsJSON :
  P extends `/account/freeze/${string}/request` ? {id:string;expires_at:string} : ApiRecord;
 export type Fields = Record<string,string>;

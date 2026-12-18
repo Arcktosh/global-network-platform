@@ -64,7 +64,7 @@ export function WorkspaceScreen({ nav, view, user, brand, content, t }: Workspac
       if (
         (event.metaKey || event.ctrlKey) &&
         event.key.toLowerCase() === 'k' &&
-        !document.querySelector('#dialog[open]')
+        !document.querySelector('dialog[open]:not(.drawer)')
       ) {
         event.preventDefault();
         if (mobile.matches && !menu.current?.open) setDrawer(true);
