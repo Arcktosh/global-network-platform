@@ -57,19 +57,10 @@ jobs:
           if bash scripts/verify-backup.sh "$work/tampered.age"; then echo "Tampered backup accepted"; exit 1; fi
           bash scripts/restore-drill.sh "$backup"
           if bash scripts/restore-drill.sh "$backup"; then echo "Existing restore target overwritten"; exit 1; fi
-          if DATA_KEY=$(node -e "console.log(Buffer.alloc(32,6).toString('base64'))") PGDATABASE="$RESTORE_DRILL_DATABASE" node scripts/verify-restore.mjs; then echo "Wrong key accepted"; exit 1; fi
+          if DATA_KEY=$(node -e "console.log(Buffer.alloc(32,6).toString('base64'))") PGDATABASE="$RESTORE_DRILL_DATABASE" node dist/scripts/verify-restore.js; then echo "Wrong key accepted"; exit 1; fi
           psql -X --set ON_ERROR_STOP=on --dbname="$RESTORE_DRILL_DATABASE" -f db/permissions.sql -f db/mail_permissions.sql -f db/monitor_permissions.sql
-          DATABASE_URL="postgres://gnp_runtime:synthetic-runtime-only@localhost:5432/$RESTORE_DRILL_DATABASE" node --input-type=module <<'JS'
-          import pg from 'pg';
-          import {assertReady} from './src/readiness.js';
-          const db=new pg.Client({connectionString:process.env.DATABASE_URL});await db.connect();
-          try {
-            await assertReady(db);
-            let blocked=false;try{await db.query('UPDATE accounts SET balance=balance');}catch(e){blocked=e.code==='42501';}
-            if(!blocked)throw new Error('Restored runtime account mutation privilege');
-          }finally{await db.end();}
-          JS
-          DATABASE_URL="postgres://gnp_runtime:synthetic-runtime-only@localhost:5432/$RESTORE_DRILL_DATABASE" node scripts/recovery-smoke.mjs
+          DATABASE_URL="postgres://gnp_runtime:synthetic-runtime-only@localhost:5432/$RESTORE_DRILL_DATABASE" node dist/test/restored-runtime.js
+          DATABASE_URL="postgres://gnp_runtime:synthetic-runtime-only@localhost:5432/$RESTORE_DRILL_DATABASE" node dist/scripts/recovery-smoke.js
       - name: Rehearse planned PostgreSQL switchover on private synthetic clusters
         timeout-minutes: 5
         run: |

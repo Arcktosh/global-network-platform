@@ -9,3 +9,13 @@ coverage/
 # Deployment environment files contain actual credentials.
 deploy/*.env
 deploy/.release.lock
+dist/
+
+# Compiled browser assets staged by Vercel
+/public/
+
+# Next.js build and development outputs
+client/.next/
+client/out/
+client/next-env.d.ts
+*.tsbuildinfo

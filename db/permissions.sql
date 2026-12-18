@@ -147,3 +147,8 @@ GRANT INSERT(account_id,owner_id,nominee_id),UPDATE(state) ON nominations TO gnp
 GRANT INSERT,UPDATE(widgets) ON dashboard_layout TO gnp_runtime;
 GRANT INSERT(id,member_id,endpoint_hash,data),UPDATE(last_sent,attempts,available_at),DELETE ON push_devices TO gnp_runtime;
 GRANT INSERT(cart_digest) ON vendor_invoices TO gnp_runtime;
+
+-- Phase 12. Only the decision trigger may set released_at.
+GRANT SELECT ON member_freezes,release_requests TO gnp_runtime;
+GRANT INSERT(member_id) ON member_freezes TO gnp_runtime;
+GRANT INSERT(freeze_id),UPDATE(decision,reviewer) ON release_requests TO gnp_runtime;

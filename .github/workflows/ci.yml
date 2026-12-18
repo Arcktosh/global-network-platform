@@ -27,6 +27,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run typecheck
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
       - name: Browser, release and monitor acceptance
@@ -34,8 +35,7 @@ jobs:
         env:
           CONFIRM_DISPOSABLE_BROWSER: 'YES'
         run: |
-          npm ci --prefix test/browser --ignore-scripts
-          node test/browser/run.mjs
+          npm run test:browser
       - name: Start restricted Compose release with disposable PostgreSQL
         timeout-minutes: 5
         env:

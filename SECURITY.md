@@ -1,5 +1,14 @@
 # Security model and release gates
 
+[Documentation](docs/README.md) · [Request handling](docs/architecture.md) · [Route and permission reference](docs/api.md)
+
+## HTTP and service boundaries
+
+- Register HTTP methods, paths and middleware in `src/api/`. Keep queries and business decisions inside server services. Never import a server service into browser code.
+- Use the protected adapter for authenticated traffic. It rejects a missing authentication guard even when a valid session cookie is present. The MFA challenge, guest and signed provider adapters have separate access rules.
+- Session identity comes from the server. A service must validate input, scope each resource to the authorized actor and repeat sensitive checks inside the transaction. A TypeScript type does not validate a request or authorize an operation.
+- Review changes to the generated access table alongside the service implementation. Exercise denied roles, interrupted MFA, duplicate commands and changed permissions. Run the disposable database and browser suites before release.
+
 ## Implemented boundaries
 
 - Parameterized SQL, server-derived ownership, separate member/admin access, MFA required for admin actions and per-command password/TOTP approval; replay counter held under row lock.
@@ -28,13 +37,13 @@
 
 Report suspected vulnerabilities privately to the repository maintainer; do not publish secrets or personal data in issues.
 
-Phase 3 adds an isolated non-production purchase sandbox; it is mutually exclusive with production/gateway mode. It is not a real-funds control or external custody system. See [PHASE3.md](PHASE3.md) for required deployment validation.
+Phase 3 adds an isolated non-production purchase sandbox; it is mutually exclusive with production/gateway mode. It is not a real-funds control or external custody system. See [Practice purchases, statements and support](docs/commerce-and-support.md) for required deployment validation.
 
-Phase 4 adds origin/RP-bound WebAuthn sign-in with mandatory user verification after optional enrollment, session-bound consumed challenges, and recovery that revokes registered passkeys. Existing TOTP financial step-up and recovery controls remain; this is not certified production security. See [PHASE4.md](PHASE4.md).
+Phase 4 adds origin/RP-bound WebAuthn sign-in with mandatory user verification after optional enrollment, session-bound consumed challenges, and recovery that revokes registered passkeys. Existing TOTP financial step-up and recovery controls remain; this is not certified production security. See [Passkeys, regional settings and infrastructure](docs/infrastructure.md).
 
-Phase 5 adds server-controlled exact atomic-unit limits, independent policy decisions, two distinct staff reviewers for high-value purchases and database order-posting checks. Legacy queued orders fail closed. Reconciliation acknowledgements are immutable evidence, not balance corrections; access attestations cannot grant privileges. See [PHASE5.md](PHASE5.md) for limits, trust boundaries and remaining provider/custody and production security acceptance.
+Phase 5 adds server-controlled exact atomic-unit limits, independent policy decisions, two distinct staff reviewers for high-value purchases and database order-posting checks. Legacy queued orders fail closed. Reconciliation acknowledgements are immutable evidence, not balance corrections; access attestations cannot grant privileges. See [Financial controls and disaster recovery](docs/financial-controls.md) for limits, trust boundaries and remaining provider/custody and production security acceptance.
 
-Phase 6 adds dated compliance approvals with fail-closed expiration, versioned dual-controlled assurance policy, scheduled reviews, restricted privacy/incident roles, authenticated encryption of privacy and incident case text, preservation holds and narrow denied-document payload removal. Completed ticket decisions and compliance results cannot be rewritten by the runtime role. See [PHASE6.md](PHASE6.md) for controls, trust boundaries, retention and restore limitations, and remaining production security acceptance.
+Phase 6 adds dated compliance approvals with fail-closed expiration, versioned dual-controlled assurance policy, scheduled reviews, restricted privacy/incident roles, authenticated encryption of privacy and incident case text, preservation holds and narrow denied-document payload removal. Completed ticket decisions and compliance results cannot be rewritten by the runtime role. See [Privacy, compliance and incident response](docs/privacy.md) for controls, trust boundaries, retention and restore limitations, and remaining production security acceptance.
 
 ## Phase 11 security and production readiness review
 
@@ -51,3 +60,9 @@ Phase 6 adds dated compliance approvals with fail-closed expiration, versioned d
 | Operations | Daily internal reconciliation snapshots and CSV exports supplement existing findings, alerting and recovery drills. Deployment checks reject write access to protected records and plan terms. | Test load, peak queue age, alert routing, restore objectives, network isolation, switchover and protected audit export with production-scale data. Daily reports cannot prove external custody. |
 
 The supplied release checks require the financial pause, disabled internal transfers, disabled gateway, restricted logins and matching migrations. Preserve those defaults. Reassess the deployment model separately before enabling any real-money path.
+
+## Phase 12 member spending protection
+
+A member freeze serializes with outgoing commands and plan execution on the owner row. A journal trigger rejects debits from the member’s spendable accounts. The runtime cannot update the release timestamp directly. A database trigger validates the live request and staff role, and prevents rewriting a decision. Financial commands recheck session presence after waiting for the user lock. See [Account protection and spending freezes](docs/account-protection.md) for the exact scope, session effects and review steps.
+
+Before real use, approve an independent identity verification and escalation procedure, monitor the review queue, and validate notification delivery. The database role is shared by the application. It cannot independently establish which human authenticated or whether staff completed an external identity check. Separate the financial writer and protect independent audit records. Apply the same operational precautions during recovery, particularly for freezes initiated after a backup.
