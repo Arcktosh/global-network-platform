@@ -113,6 +113,7 @@ export function governanceRoutes(app,limiter){
     await audit(db,actor,'finance.order_rejected',id);await alert(db,o.user_id,'Purchase declined','The reserved amount has been returned to your payment account.','funds');
     return {state:'rejected'};
    }
+   await db.query('SELECT pg_advisory_xact_lock_shared(702001)');
    const policy=await lockPolicy(db,o.asset_id);
    const pause=await one(db,"SELECT value FROM settings WHERE key='funds_paused' FOR SHARE");
    if(!config.gateway||pause?.value!==false||!policy?.enabled||BigInt(o.amount)>BigInt(policy.purchase_max)||!await one(db,'SELECT id FROM assets WHERE id=$1 AND active',[o.asset_id])||!await eligible(db,o.user_id))throw httpError(409,'Current financial controls do not permit release');
@@ -156,8 +157,7 @@ export function governanceRoutes(app,limiter){
   });res.json({ok:true});
  });
  app.get('/api/admin/access-reviews',permit('access.review'),async(req,res)=>{
-  const rows=(await pool.query(`SELECT u.id,u.name,u.email,${accessSnapshot} AS snapshot,k.outcome,k.note,k.reviewed_by,k.created_at reviewed_at,COALESCE(k.snapshot=${accessSnapshot},false) AS unchanged
-   FROM users u JOIN staff_assignments s ON s.user_id=u.id JOIN staff_roles r ON r.id=s.role_id LEFT JOIN LATERAL(SELECT * FROM staff_access_reviews WHERE target_id=u.id ORDER BY created_at DESC,id DESC LIMIT 1) k ON true WHERE u.role='admin' ORDER BY u.name`)).rows;
+  const rows=(await pool.query('SELECT target_id AS id,name,email,snapshot,outcome,note,reviewed_by,reviewed_at,unchanged,review_due_at,review_state FROM staff_review_schedule ORDER BY name')).rows;
   res.json(rows);
  });
  app.post('/api/admin/access-reviews/:id',permit('access.review'),limiter,async(req,res)=>{

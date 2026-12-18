@@ -55,3 +55,7 @@ For WebAuthn, branding, regional preferences, escalation scheduler, readiness pr
 ## Phase 5 governance and recovery
 
 Apply missing migrations 005 and 006 and reapply all restricted grants before starting. Keep funds paused and the gateway disabled. Never assume legacy queued orders were not dispatched; they are locked for offline provider reconciliation. See [PHASE5.md](PHASE5.md) for policy decisions, evidence and recovery drills. Daily reconciliation snapshots are produced by the operations timer; monitor governance_health through the restricted monitor. The encrypted backup now includes a checksum sidecar and optional freshness check; the isolated restore verifier checks exact schema, financial integrity and encrypted records. Provision the backup service separately, provide public age recipient and protected credentials, and verify actual recovery before launch.
+
+## Phase 6 assurance operations
+
+Apply migration 007, reapply grants, and run the operations and monitor timers with the matching version. Review the current assurance policy and queues before deployment. Retention removal is off initially; do not enable it without approved legal retention/hold procedures. The verifier authenticates retained documents and protected privacy/incident fields, including after restore. Review the complete [Phase 6 acceptance and operational runbook](PHASE6.md), especially restoring older copies that may contain previously removed payloads.

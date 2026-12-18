@@ -63,3 +63,32 @@ GRANT INSERT ON reconciliation_runs,reconciliation_findings,reconciliation_ackno
 REVOKE INSERT,UPDATE ON orders FROM gnp_runtime;
 GRANT INSERT(user_id,asset_id,product_id,product_title,destination,amount) ON orders TO gnp_runtime;
 GRANT UPDATE(status,provider_reference,settled_at) ON orders TO gnp_runtime;
+
+-- Phase 6: controlled assurance decisions and append-only evidence.
+GRANT SELECT ON assurance_policy_changes,assurance_policy,member_review_schedule,staff_review_schedule,reverification_notices,access_review_notices,privacy_request_types,privacy_requests,privacy_decisions,privacy_holds,document_purge_requests,denied_retention_candidates,incident_severities,security_incidents,incident_events,assurance_health TO gnp_runtime;
+GRANT INSERT(base_id,verification_days,reminder_days,access_review_days,privacy_target_days,denied_retention_days,purge_enabled,throttle_retention_days,risk_attempt_threshold,reason,requested_by) ON assurance_policy_changes TO gnp_runtime;
+GRANT UPDATE(status,decided_by,decision_note,decided_at) ON assurance_policy_changes TO gnp_runtime;
+GRANT INSERT ON reverification_notices,access_review_notices TO gnp_runtime;
+GRANT INSERT(id,member_id,type_code,description,due_at) ON privacy_requests TO gnp_runtime;
+GRANT UPDATE(status) ON privacy_requests TO gnp_runtime;
+GRANT INSERT(id,request_id,outcome,response,proposed_by) ON privacy_decisions TO gnp_runtime;
+GRANT UPDATE(state,decided_by,decision_note,decided_at) ON privacy_decisions TO gnp_runtime;
+GRANT INSERT(id,member_id,placed_by,reason) ON privacy_holds TO gnp_runtime;
+GRANT UPDATE(released_by,release_note,released_at) ON privacy_holds TO gnp_runtime;
+GRANT INSERT(id,upload_id,requested_by,reason) ON document_purge_requests TO gnp_runtime;
+GRANT UPDATE(status,decided_by,note,decided_at) ON document_purge_requests TO gnp_runtime;
+GRANT EXECUTE ON FUNCTION purge_denied_payload(uuid) TO gnp_runtime;
+GRANT INSERT(id,title,summary,severity_code,opened_by,due_at) ON security_incidents TO gnp_runtime;
+GRANT UPDATE(state,contained_by,resolved_by,resolved_at) ON security_incidents TO gnp_runtime;
+GRANT INSERT ON incident_events TO gnp_runtime;
+GRANT EXECUTE ON FUNCTION prune_old_throttles() TO gnp_runtime;
+REVOKE INSERT,UPDATE ON compliance_cases FROM gnp_runtime;
+GRANT INSERT(user_id,status,risk_id,risk_label,recommendation,reviewer_id,review_note,submitted_at,identity_fingerprint,documents_fingerprint) ON compliance_cases TO gnp_runtime;
+GRANT UPDATE(status,approver_id,decision_note,decided_at) ON compliance_cases TO gnp_runtime;
+REVOKE DELETE ON compliance_results FROM gnp_runtime;
+
+REVOKE INSERT ON uploads FROM gnp_runtime;
+GRANT INSERT(id,user_id,requirement_id,filename,mime,byte_size,sha256,encrypted_data,scan_status) ON uploads TO gnp_runtime;
+REVOKE INSERT,UPDATE ON tickets FROM gnp_runtime;
+GRANT INSERT(upload_id) ON tickets TO gnp_runtime;
+GRANT UPDATE(status,reason_id,reason_snapshot,note,reviewed_by,reviewed_at) ON tickets TO gnp_runtime;

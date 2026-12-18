@@ -23,6 +23,7 @@ async function runCommand(req,fingerprint,fn){
   await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[id]);
   const prior=await one(db,'SELECT fingerprint,response FROM commands WHERE user_id=$1 AND key=$2',[id,key]);
   if(prior){if(prior.fingerprint!==fingerprint)throw httpError(409,'Idempotency key already used for a different command');return prior.response;}
+  await db.query('SELECT pg_advisory_xact_lock_shared(702001)');
   if(!config.gateway||await isPaused(db,true))throw httpError(423,'Financial operations are disabled');
   const u=await consumeMfa(db,id,req.body.code,req.body.password);
   if(!await memberEligible(db,u))throw httpError(403,'Verified membership and MFA are required');

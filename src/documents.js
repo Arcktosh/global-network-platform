@@ -18,23 +18,24 @@ async function scan(buffer){
  return new Promise(resolve=>{
   const socket=net.createConnection({host:config.clamdHost,port:config.clamdPort});
   let output='',done=false;
-  const end=(status)=>{if(done)return;done=true;socket.destroy();resolve(status)};
+  const end=(status)=>{if(done)return;done=true;clearTimeout(deadline);socket.destroy();resolve(status)};
+  const deadline=setTimeout(()=>end('quarantined'),12000);
   socket.setTimeout(15000,()=>end('quarantined'));
   socket.on('error',()=>end('quarantined')); socket.on('close',()=>end('quarantined'));
   socket.on('connect',()=>{
    socket.write('zINSTREAM\0');for(let i=0;i<buffer.length;i+=65536){const chunk=buffer.subarray(i,i+65536),size=Buffer.alloc(4);size.writeUInt32BE(chunk.length);socket.write(size);socket.write(chunk)}socket.write(Buffer.alloc(4));
   });
-  socket.on('data',b=>{output+=b.toString();if(output.includes('\0')||output.includes('\n'))end(/: OK[\0\n]/.test(output)?'clean':/ FOUND[\0\n]/.test(output)?'infected':'quarantined');});
+  socket.on('data',b=>{output+=b.toString();if(output.length>4096)return end('quarantined');if(output.includes('\0')||output.includes('\n'))end(/: OK[\0\n]/.test(output)?'clean':/ FOUND[\0\n]/.test(output)?'infected':'quarantined');});
  });
 }
-const reqsQuery=`SELECT r.*,t.id AS ticket_id,t.status,t.reason_snapshot,t.note,u.id AS upload_id,u.filename,u.scan_status,u.created_at AS submitted_at FROM verification_requirements r LEFT JOIN LATERAL (SELECT * FROM uploads WHERE requirement_id=r.id AND user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) u ON true LEFT JOIN tickets t ON t.upload_id=u.id WHERE r.active ORDER BY r.sort_order,r.title`;
+const reqsQuery=`SELECT r.*,t.id AS ticket_id,t.status,t.reason_snapshot,t.note,u.id AS upload_id,u.filename,u.scan_status,u.payload_purged_at,u.created_at AS submitted_at,COALESCE((SELECT stage<>'current' FROM member_review_schedule WHERE user_id=$1),true) OR NOT member_compliance_ready($1) AS renewal_allowed FROM verification_requirements r LEFT JOIN LATERAL (SELECT * FROM uploads WHERE requirement_id=r.id AND user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) u ON true LEFT JOIN tickets t ON t.upload_id=u.id WHERE r.active ORDER BY r.sort_order,r.title`;
 export async function verifiedRequirements(db,id){
  const row=await one(db,`SELECT NOT EXISTS(SELECT 1 FROM verification_requirements r WHERE r.active AND r.required AND NOT EXISTS (SELECT 1 FROM uploads u JOIN tickets t ON t.upload_id=u.id WHERE u.user_id=$1 AND u.requirement_id=r.id AND t.status='approved' AND u.scan_status='clean')) AS ok`,[id]);
  return row.ok;
 }
 export function documentRoutes(app,uploadLimiter){
  app.get('/api/documents',auth,async(req,res)=>res.json((await pool.query(reqsQuery,[req.session.id])).rows));
- app.get('/api/documents/history',auth,async(req,res)=>res.json((await pool.query(`SELECT u.id,u.filename,u.created_at,r.title,t.status,t.id AS ticket_id,t.reason_snapshot,t.note,u.scan_status FROM uploads u JOIN verification_requirements r ON r.id=u.requirement_id JOIN tickets t ON t.upload_id=u.id WHERE u.user_id=$1 ORDER BY u.created_at DESC LIMIT 200`,[req.session.id])).rows));
+ app.get('/api/documents/history',auth,async(req,res)=>res.json((await pool.query(`SELECT u.id,u.filename,u.created_at,r.title,t.status,t.id AS ticket_id,t.reason_snapshot,t.note,u.scan_status,u.payload_purged_at FROM uploads u JOIN verification_requirements r ON r.id=u.requirement_id JOIN tickets t ON t.upload_id=u.id WHERE u.user_id=$1 ORDER BY u.created_at DESC LIMIT 200`,[req.session.id])).rows));
  app.post('/api/documents/:requirement',auth,uploadLimiter,upload.single('file'),async(req,res)=>{
   const requirement=uuid(req.params.requirement),file=req.file;if(!file)throw httpError(400,'Choose a file');
   const mime=detectMime(file.buffer);if(!mime)throw httpError(400,'Unsupported file contents');
@@ -44,8 +45,10 @@ export function documentRoutes(app,uploadLimiter){
   const id=randomUUID(),filename='document-'+id.slice(0,8)+mimeExtensions[mime];
   const ticket=await tx(async db=>{
    await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.session.id]);
+   await db.query('SELECT pg_advisory_xact_lock_shared(702001)');
    const latest=await one(db,'SELECT t.status FROM tickets t JOIN uploads u ON u.id=t.upload_id WHERE u.user_id=$1 AND u.requirement_id=$2 ORDER BY u.created_at DESC LIMIT 1',[req.session.id,requirement]);
-   if(latest&&latest.status!=='denied')throw httpError(409,'This requirement already has a pending or approved document');
+   if(latest?.status==='pending')throw httpError(409,'A document for this requirement is already pending');
+   if(latest?.status==='approved'&&!(await one(db,"SELECT (stage<>'current' OR NOT member_compliance_ready($1)) AS allowed FROM member_review_schedule WHERE user_id=$1",[req.session.id]))?.allowed)throw httpError(409,'Approved document may be renewed during verification or reassessment');
    const r=await one(db,'SELECT * FROM verification_requirements WHERE id=$1 AND active FOR SHARE',[requirement]);
    if(!r||!r.allowed_mimes.includes(mime)||file.size>r.max_bytes)throw httpError(400,'Requirement changed; refresh and retry');
    await db.query('INSERT INTO uploads(id,user_id,requirement_id,filename,mime,byte_size,sha256,encrypted_data,scan_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,req.session.id,requirement,filename,mime,file.size,hash(file.buffer),seal(file.buffer,'upload:'+id),status]);
@@ -59,23 +62,34 @@ export function documentRoutes(app,uploadLimiter){
   const id=uuid(req.params.id),u=await one(pool,'SELECT * FROM uploads WHERE id=$1',[id]);
   const isAdmin=hasPermission(req,'tickets.review');
   if(!u||(!isAdmin&&u.user_id!==req.session.id))throw httpError(404,'File not found');
+  if(u.payload_purged_at||!u.encrypted_data)throw httpError(410,'Document payload has been removed under the retention process');
   if(u.scan_status!=='clean'&&!(config.demo&&u.scan_status==='demo'))throw httpError(423,'File is quarantined');
   const data=unseal(u.encrypted_data,'upload:'+id);
   await audit(pool,req.session.id,'document.download',id);
   res.set({'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+u.filename+'"','Content-Length':String(data.length)}).send(data);
  });
- app.get('/api/admin/tickets',permit('tickets.review'),async (req,res)=>res.json((await pool.query(`SELECT t.*,u.id AS upload_id,u.user_id,u.filename,u.scan_status,u.byte_size,r.title,m.name,m.email FROM tickets t JOIN uploads u ON u.id=t.upload_id JOIN verification_requirements r ON r.id=u.requirement_id JOIN users m ON m.id=u.user_id ORDER BY (t.status='pending') DESC,t.created_at DESC LIMIT 300`)).rows));
+ app.get('/api/admin/tickets',permit('tickets.review'),async (req,res)=>res.json((await pool.query(`SELECT t.*,u.id AS upload_id,u.user_id,u.filename,u.scan_status,u.payload_purged_at,u.byte_size,r.title,m.name,m.email FROM tickets t JOIN uploads u ON u.id=t.upload_id JOIN verification_requirements r ON r.id=u.requirement_id JOIN users m ON m.id=u.user_id ORDER BY (t.status='pending') DESC,t.created_at DESC LIMIT 300`)).rows));
  app.post('/api/admin/tickets/:id/rescan',permit('tickets.review'),uploadLimiter,async(req,res)=>{
-  const id=uuid(req.params.id),u=await one(pool,'SELECT u.* FROM uploads u JOIN tickets t ON t.upload_id=u.id WHERE t.id=$1 AND t.status=\'pending\'',[id]);
-  if(!u)throw httpError(404,'Pending ticket not found');
-  const status=await scan(unseal(u.encrypted_data,'upload:'+u.id));
-  await tx(async db=>{await db.query('UPDATE uploads SET scan_status=$2 WHERE id=$1',[u.id,status==='infected'?'quarantined':status]);await audit(db,req.session.id,'document.rescan',u.id,{status})});
+  const id=uuid(req.params.id);
+  const status=await tx(async db=>{
+   const hint=await one(db,'SELECT u.user_id FROM uploads u JOIN tickets t ON t.upload_id=u.id WHERE t.id=$1',[id]);if(!hint)throw httpError(404,'Ticket not found');
+   await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[hint.user_id]);
+   const u=await one(db,`SELECT u.* FROM uploads u JOIN tickets t ON t.upload_id=u.id WHERE t.id=$1 AND t.status='pending' FOR UPDATE OF t`,[id]);
+   if(!u||!u.encrypted_data)throw httpError(404,'Pending ticket not found');
+   if(u.scan_status!=='quarantined')throw httpError(409,'Only quarantined pending documents can be rescanned');
+   // Keep the member/ticket locked across bounded scanning so approval cannot race a rescan.
+   const data=unseal(u.encrypted_data,'upload:'+u.id);let result;
+   try{result=await scan(data);}finally{data.fill(0);}
+   await db.query('UPDATE uploads SET scan_status=$2 WHERE id=$1',[u.id,result==='infected'?'quarantined':result]);
+   await audit(db,req.session.id,'document.rescan',u.id,{status:result});return result;
+  });
   res.json({status});
  });
  app.post('/api/admin/tickets/:id/review',permit('tickets.review'),async(req,res)=>{
   const id=uuid(req.params.id),decision=req.body.decision,note=requiredText(req.body.note||'',2000,0);
   if(!['approved','denied'].includes(decision))throw httpError(400,'Invalid decision');
   await tx(async db=>{
+   const hint=await one(db,'SELECT u.user_id FROM tickets t JOIN uploads u ON u.id=t.upload_id WHERE t.id=$1',[id]);if(!hint)throw httpError(404,'Ticket not found');await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[hint.user_id]);
    const t=await one(db,`SELECT t.*,u.user_id,u.scan_status FROM tickets t JOIN uploads u ON u.id=t.upload_id WHERE t.id=$1 FOR UPDATE OF t`,[id]);
    if(!t||t.status!=='pending')throw httpError(409,'Ticket is not pending');
    if(t.user_id===req.session.id)throw httpError(403,'Cannot review your own upload');

@@ -46,5 +46,5 @@ export function operationsRoutes(app){
    return {...n,recipient_count:r.rowCount};
   });res.status(201).json(result);
  });
- app.get('/api/admin/operations',permit('audit.read'),async(req,res)=>res.json(await one(pool,'SELECT * FROM operations_health')));
+ app.get('/api/admin/operations',permit('audit.read'),async(req,res)=>res.json({...await one(pool,'SELECT * FROM operations_health'),...await one(pool,'SELECT * FROM governance_health'),...await one(pool,'SELECT * FROM assurance_health')}));
 }

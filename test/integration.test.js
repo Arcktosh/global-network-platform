@@ -330,6 +330,81 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  await member.call('/mfa/passkey/verify','POST',assertion);
  assert.equal((await member.call('/session')).user.mfa_method,'passkey');await member.call('/finance');
  await member.call('/mfa/passkey/verify','POST',assertion,403);
+ // Phase 6 uses a separate synthetic HTTP listener so earlier requests do not exhaust the production global request limiter.
+ const assuranceServer=createApp().listen(0,'127.0.0.1');await new Promise(r=>assuranceServer.once('listening',r));t.after(()=>new Promise(r=>assuranceServer.close(r)));base='http://127.0.0.1:'+assuranceServer.address().port;
+ // All timestamps and ciphertext changes below are synthetic fixture setup.
+ const assurance=await admin.call('/admin/assurance/policy');
+ const starter=assurance.current;assert.equal(starter.purge_enabled,false);
+ await support.call('/admin/assurance/policy','GET',undefined,403);
+ const sourceCase=await one(pool,"SELECT id FROM compliance_cases WHERE user_id=$1 AND status='approved' ORDER BY created_at DESC LIMIT 1",[m.id]);
+ const pastCase=await one(pool,`INSERT INTO compliance_cases(user_id,status,risk_id,risk_label,recommendation,reviewer_id,review_note,submitted_at,identity_fingerprint,documents_fingerprint)
+ SELECT user_id,'submitted',risk_id,risk_label,recommendation,reviewer_id,review_note,now()-interval '3 days',member_identity_fingerprint(user_id),member_documents_fingerprint(user_id)
+ FROM compliance_cases WHERE id=$1 RETURNING id`,[sourceCase.id]);
+ await pool.query('INSERT INTO compliance_results(case_id,check_id,label_snapshot,required_snapshot,outcome,evidence_ref) SELECT $1,check_id,label_snapshot,required_snapshot,outcome,evidence_ref FROM compliance_results WHERE case_id=$2',[pastCase.id,sourceCase.id]);
+ await pool.query("UPDATE compliance_cases SET status='approved',approver_id=$2,decision_note='Historical synthetic approval',decided_at=now()-interval '2 days' WHERE id=$1",[pastCase.id,approverMfa.id]);
+ assert.equal((await member.call('/compliance/status')).schedule.stage,'current');
+ const assuranceBody={base_id:starter.id,verification_days:1,reminder_days:0,access_review_days:30,privacy_target_days:10,denied_retention_days:1,throttle_retention_days:1,risk_attempt_threshold:3,purge_enabled:true,reason:'Synthetic retention and review settings'};
+ const proposal=await admin.call('/admin/assurance/policy','POST',{...assuranceBody,...await fresh(adminMfa)},201);
+ await admin.call('/admin/assurance/policy/'+proposal.id+'/decide','POST',{decision:'approve',note:'Own proposal',...await fresh(adminMfa)},403);
+ await approver.call('/admin/assurance/policy/'+proposal.id+'/decide','POST',{decision:'approve',note:'Independent synthetic decision',...await fresh(approverMfa)});
+ await assert.rejects(runtimePool.query('UPDATE assurance_policy_changes SET verification_days=365 WHERE id=$1',[proposal.id]),/permission denied/);
+ // Seed a distinctly old denied payload; never rewrite an already decided ticket.
+ const oldUpload=randomUUID(),oldBytes=Buffer.from('%PDF-1.4\nSynthetic old denied record');
+ await pool.query("INSERT INTO uploads(id,user_id,requirement_id,filename,mime,byte_size,sha256,encrypted_data,scan_status,created_at) VALUES($1,$2,$3,'old-fixture.pdf','application/pdf',$4,$5,$6,'clean',now()-interval '3 days')",[oldUpload,m.id,requirements[0].id,oldBytes.length,sec.hash(oldBytes),sec.seal(oldBytes,'upload:'+oldUpload)]);
+ const oldTicket=await one(pool,"INSERT INTO tickets(upload_id,status,reason_id,reason_snapshot,reviewed_by,reviewed_at,created_at) VALUES($1,'denied',$2,$3,$4,now()-interval '2 days',now()-interval '3 days') RETURNING id,upload_id",[oldUpload,reasons[0].id,reasons[0].label,adminMfa.id]);
+ const denied=oldTicket;
+ await assert.rejects(runtimePool.query("UPDATE tickets SET status='denied' WHERE id=$1",[first.ticket]),/immutable ticket decision/);
+ await assert.rejects(runtimePool.query('UPDATE uploads SET encrypted_data=NULL,payload_purged_at=now() WHERE id=$1',[denied.upload_id]),/permission denied/);
+ const request=await member.call('/privacy','POST',{type_code:'erasure',description:'Synthetic privacy request'},201);
+ const storedPrivacy=await one(pool,'SELECT description FROM privacy_requests WHERE id=$1',[request.id]);assert(Buffer.isBuffer(storedPrivacy.description));assert(!storedPrivacy.description.includes(Buffer.from('Synthetic privacy request')));
+ assert(!(await other.call('/privacy')).requests.some(r=>r.id===request.id));
+ await support.call('/admin/privacy','GET',undefined,403);
+ await admin.call('/admin/privacy/purges','POST',{upload_id:denied.upload_id,reason:'Open request blocks erasure',...await fresh(adminMfa)},409);
+ await admin.call('/admin/privacy/'+request.id+'/propose','POST',{outcome:'completed',response:'Synthetic reviewed response',...await fresh(adminMfa)});
+ assert.equal((await member.call('/privacy')).requests.find(r=>r.id===request.id).response,null);
+ const pid=(await admin.call('/admin/privacy')).requests.find(r=>r.id===request.id).decision_id;
+ await admin.call('/admin/privacy/decisions/'+pid,'POST',{decision:'approve',note:'Self',...await fresh(adminMfa)},403);
+ await approver.call('/admin/privacy/decisions/'+pid,'POST',{decision:'approve',note:'Independent',...await fresh(approverMfa)});
+ assert.equal((await member.call('/privacy')).requests.find(r=>r.id===request.id).response,'Synthetic reviewed response');
+ const purge=await admin.call('/admin/privacy/purges','POST',{upload_id:denied.upload_id,reason:'Synthetic denied payload eligible',...await fresh(adminMfa)},201);
+ await assert.rejects(runtimePool.query('SELECT purge_denied_payload($1)',[purge.id]),/purge not eligible/);
+ const hold=await admin.call('/admin/privacy/holds','POST',{member_id:m.id,reason:'Synthetic preservation',...await fresh(adminMfa)},201);
+ await approver.call('/admin/privacy/purges/'+purge.id+'/decide','POST',{decision:'approve',note:'Blocked',...await fresh(approverMfa)},409);
+ await admin.call('/admin/privacy/holds/'+hold.id+'/release','POST',{note:'Self release',...await fresh(adminMfa)},403);
+ await approver.call('/admin/privacy/holds/'+hold.id+'/release','POST',{note:'Independent release',...await fresh(approverMfa)});
+ await admin.call('/admin/privacy/purges/'+purge.id+'/decide','POST',{decision:'approve',note:'Self',...await fresh(adminMfa)},403);
+ await approver.call('/admin/privacy/purges/'+purge.id+'/decide','POST',{decision:'approve',note:'Independent eligible purge',...await fresh(approverMfa)});
+ const removed=await one(pool,'SELECT encrypted_data,payload_purged_at,sha256 FROM uploads WHERE id=$1',[denied.upload_id]);assert.equal(removed.encrypted_data,null);assert(removed.payload_purged_at&&removed.sha256);
+ assert.equal((await fetch(base+'/api/documents/file/'+denied.upload_id,{headers:{Cookie:member.cookie}})).status,410);
+ assert.equal((await one(pool,'SELECT status FROM tickets WHERE id=$1',[oldTicket.id])).status,'denied');
+ // Policy tightening must not be reversible for a previously dated approval.
+ assert.equal((await member.call('/compliance/status')).schedule.stage,'expired');
+ assert.equal((await member.call('/finance')).enabled,false);
+ await pool.query('UPDATE users SET mfa_counter=-1 WHERE id=$1',[m.id]);
+ await member.call('/finance/transfer','POST',{asset:asset.id,amount:'1',direction:'payment_to_vault',key:randomUUID(),password:newPassword,code:sec.totp(newSecret,tick())},403);
+ const extension=await admin.call('/admin/assurance/policy','POST',{...assuranceBody,base_id:proposal.id,verification_days:365,reminder_days:30,reason:'Synthetic extension must not revive old approval',...await fresh(adminMfa)},201);
+ await approver.call('/admin/assurance/policy/'+extension.id+'/decide','POST',{decision:'approve',note:'Independent extension',...await fresh(approverMfa)});
+ assert.equal((await member.call('/compliance/status')).schedule.stage,'expired');
+ assert.equal((await member.call('/finance')).enabled,false);
+ const {runAssurance}=await import('../src/assurance.js');
+ await pool.query("INSERT INTO auth_throttle(key,attempts,window_started_at) VALUES('old-synthetic-fixture',100,now()-interval '2 days')");
+ const signals=await Promise.all([runAssurance(),runAssurance()]);
+ assert.equal(signals.reduce((a,x)=>a+x.members,0),1);
+ assert.equal((await one(pool,"SELECT count(*)::int n FROM reverification_notices WHERE case_id=$1 AND stage='expired'",[pastCase.id])).n,1);
+ assert(!await one(pool,"SELECT key FROM auth_throttle WHERE key='old-synthetic-fixture'"));
+ assert.equal((await member.call('/alerts')).filter(a=>a.kind==='assurance'&&a.title==='Membership review expired').length,1);
+ const renewDocs=await member.call('/documents');assert(renewDocs.every(x=>x.renewal_allowed));
+ const renewed=await submit(renewDocs[0]);assert(renewed.ticket);await admin.call('/admin/tickets/'+renewed.ticket+'/review','POST',{decision:'approved'});
+ assert.equal((await member.call('/finance')).enabled,false);
+ const incident=await admin.call('/admin/incidents','POST',{title:'Synthetic security case',summary:'Synthetic investigation',severity_code:'high',...await fresh(adminMfa)},201);
+ await member.call('/admin/incidents','GET',undefined,403);
+ await admin.call('/admin/incidents/'+incident.id+'/events','POST',{action:'resolved',note:'Skip containment',...await fresh(adminMfa)},409);
+ await admin.call('/admin/incidents/'+incident.id+'/events','POST',{action:'investigating',note:'Start investigation',...await fresh(adminMfa)});
+ await admin.call('/admin/incidents/'+incident.id+'/events','POST',{action:'contained',note:'Synthetic containment',...await fresh(adminMfa)});
+ await admin.call('/admin/incidents/'+incident.id+'/events','POST',{action:'resolved',note:'Self closure',...await fresh(adminMfa)},403);
+ await approver.call('/admin/incidents/'+incident.id+'/events','POST',{action:'resolved',note:'Independent closure',...await fresh(approverMfa)});
+ const finalIncident=await admin.call('/admin/incidents/'+incident.id);assert.equal(finalIncident.incident.state,'resolved');assert.equal(finalIncident.events.length,4);assert.equal(finalIncident.incident.summary,'Synthetic investigation');assert(!((await one(pool,'SELECT summary FROM security_incidents WHERE id=$1',[incident.id])).summary.includes(Buffer.from('Synthetic investigation'))));
+ await assert.rejects(runtimePool.query("DELETE FROM incident_events WHERE incident_id=$1",[incident.id]),/permission denied/);
  // Production and gateway service never expose sandbox routes.
  await member.call('/sandbox','GET',undefined,404);
  const invalidConfig=spawnSync(process.execPath,['--input-type=module','-e',"await import('./src/config.js')"],{env:{...process.env,ENABLE_PURCHASE_SANDBOX:'true'},encoding:'utf8'});

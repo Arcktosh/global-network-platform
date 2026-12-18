@@ -10,4 +10,7 @@ export async function assertReady(db){
  await db.query('SELECT id FROM finance_policy_changes LIMIT 0');
  await db.query('SELECT order_id FROM finance_order_reviews LIMIT 0');
  await db.query('SELECT id FROM reconciliation_runs LIMIT 0');
+ if(!(await db.query('SELECT id FROM assurance_policy')).rows.length)throw Error('Assurance policy unavailable');
+ await db.query('SELECT id FROM privacy_requests LIMIT 0');
+ await db.query('SELECT id FROM security_incidents LIMIT 0');
 }

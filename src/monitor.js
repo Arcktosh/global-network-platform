@@ -5,7 +5,8 @@ await db.connect();
 try{
  const {rows:[status]}=await db.query('SELECT * FROM operations_health');
  const {rows:[governance]}=await db.query('SELECT * FROM governance_health');
- console.log(JSON.stringify({...status,...governance}));
+ const {rows:[assurance]}=await db.query('SELECT * FROM assurance_health');
+ console.log(JSON.stringify({...status,...governance,...assurance}));
  // Historical failed mail and support SLA are informational; alert on backlog, overdue publications and ledger inconsistencies.
- if(governance.integrity_exceptions||governance.overdue_or_legacy_orders||governance.reconciliation_stale||status.ledger_mismatches||status.mail_overdue||status.newsletters_overdue||status.support_escalations_pending||status.support_escalations_unrouted)process.exitCode=1;
+ if(assurance.privacy_overdue||assurance.incidents_overdue||governance.integrity_exceptions||governance.overdue_or_legacy_orders||governance.reconciliation_stale||status.ledger_mismatches||status.mail_overdue||status.newsletters_overdue||status.support_escalations_pending||status.support_escalations_unrouted)process.exitCode=1;
 }finally{await db.end();}

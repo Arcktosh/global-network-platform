@@ -2,3 +2,4 @@
 GRANT USAGE ON SCHEMA public TO gnp_monitor;
 GRANT SELECT ON operations_health TO gnp_monitor;
 GRANT SELECT ON governance_health TO gnp_monitor;
+GRANT SELECT ON assurance_health TO gnp_monitor;
