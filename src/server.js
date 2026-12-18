@@ -17,6 +17,7 @@ import {assertReady} from './readiness.js';
 import {authRoutes,loadSession,csrf} from './auth.js';
 import {documentRoutes} from './documents.js';
 import {communicationRoutes} from './communication.js';
+import {protectionRoutes} from './protection.js';
 import {financeRoutes,gatewayRoutes} from './finance.js';
 import {governanceRoutes} from './governance.js';
 import {operationsRoutes} from './operations.js';
@@ -36,6 +37,7 @@ export function createApp(){
  app.use(limit(60000,240));
  gatewayRoutes(app,express.raw({type:'application/json',limit:'64kb'}),limit(60000,120));
  app.use('/api',express.json({limit:'64kb'}),loadSession,csrf);
+ protectionRoutes(app,limit(60000,20));
  authRoutes(app,limit(900000,40));
  passkeyRoutes(app,limit(900000,40));
  staffRoutes(app,limit(900000,20));
@@ -63,7 +65,7 @@ export function createApp(){
  app.use((req,res)=>res.status(404).json({error:'Not found'}));
  app.use((err,req,res,next)=>{
   if(res.headersSent)return next(err);
-  if(err.code==='P0001'&&['spending restricted','incompatible roles','joint approval required'].includes(err.message))return res.status(409).json({error:err.message});
+  if(err.code==='P0001'&&['spending restricted','invalid release transition','incompatible roles','joint approval required'].includes(err.message))return res.status(409).json({error:err.message});
   if(err.code==='P0001'&&['account spending limit','beneficiary waiting period'].includes(err.message))
    return res.status(409).json({error:err.message==='account spending limit'?'Account spending limit exceeded':'Beneficiary waiting period has not ended'});
   const status=err.status|| (err.code==='LIMIT_FILE_SIZE'?413:err.code==='23505'?409:err.code==='P0001'&&err.message==='insufficient funds'?409:500);

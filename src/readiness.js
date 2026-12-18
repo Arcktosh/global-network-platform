@@ -22,5 +22,6 @@ export async function assertReady(db){
  await db.query('SELECT id FROM payment_accounts LIMIT 0');
  await db.query('SELECT id FROM account_shares LIMIT 0');
  await db.query('SELECT id FROM pay_batches LIMIT 0');
+ await db.query('SELECT member_id,freeze_id FROM member_freezes f JOIN release_requests r ON r.freeze_id=f.id LIMIT 0');
  await db.query('SELECT id FROM transfer_plans LIMIT 0');
 }

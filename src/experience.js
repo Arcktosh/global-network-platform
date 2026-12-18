@@ -1,7 +1,7 @@
 import {PNG} from 'pngjs';
 import {randomUUID} from 'node:crypto';
 import {generateRequestDetails} from 'web-push';
-import {auth,permit} from './auth.js';
+import {auth,permit,requireLiveSession} from './auth.js';
 import {memberOnly} from './assurance.js';
 import {pool,tx,one,audit} from './db.js';
 import {sendCsv} from './reporting.js';
@@ -95,6 +95,7 @@ export function experienceRoutes(app,limit){
   const key=hash(sub.endpoint);
   const row=await tx(async db=>{
    await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user]);
+   await requireLiveSession(db,req);
    const prior=await one(db,'SELECT id FROM push_devices WHERE member_id=$1 AND endpoint_hash=$2',[user,key]);
    if(prior)return prior;
    check((await one(db,'SELECT count(*)::int n FROM push_devices WHERE member_id=$1',[user])).n<8,'Remove a previous device first');

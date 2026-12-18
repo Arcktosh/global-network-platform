@@ -9,12 +9,18 @@ const cookieOptions={httpOnly:true,secure:config.prod,sameSite:'strict',path:'/'
 function cookie(req){return (req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);}
 export async function loadSession(req,res,next){
  const token=cookie(req);if(token&&/^[A-Za-z0-9_-]{43}$/.test(token)){
-  req.session=await one(pool,`SELECT s.id AS session_id,s.token_hash,s.csrf,s.mfa_verified,s.mfa_method,s.recovery_only,u.id,u.member_no,u.email,u.name,u.phone,u.country,u.locale,u.newsletter,u.role,u.status,(u.email_verified_at IS NOT NULL) AS email_verified,(u.mfa_secret IS NOT NULL) AS mfa_enabled,u.mfa_recovery_required,EXISTS(SELECT 1 FROM passkeys pk WHERE pk.user_id=u.id) AS passkey_enrolled,r.label AS staff_role,COALESCE(r.active AND sa.active,false) AS staff_active,ARRAY(SELECT rp.permission FROM effective_permissions rp WHERE rp.role_id=r.id AND r.active AND sa.active) AS permissions
+  req.session=await one(pool,`SELECT s.id AS session_id,s.token_hash,s.csrf,s.mfa_verified,s.mfa_method,s.recovery_only,u.id,u.member_no,EXISTS(SELECT FROM member_freezes WHERE member_id=u.id AND released_at IS NULL) spending_frozen,u.email,u.name,u.phone,u.country,u.locale,u.newsletter,u.role,u.status,(u.email_verified_at IS NOT NULL) AS email_verified,(u.mfa_secret IS NOT NULL) AS mfa_enabled,u.mfa_recovery_required,EXISTS(SELECT 1 FROM passkeys pk WHERE pk.user_id=u.id) AS passkey_enrolled,r.label AS staff_role,COALESCE(r.active AND sa.active,false) AS staff_active,ARRAY(SELECT rp.permission FROM effective_permissions rp WHERE rp.role_id=r.id AND r.active AND sa.active) AS permissions
   FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN staff_assignments sa ON sa.user_id=u.id LEFT JOIN staff_roles r ON r.id=sa.role_id
   WHERE s.token_hash=$1 AND expires_at>now() AND last_seen_at>now()-interval '30 minutes' AND (s.mfa_verified OR s.recovery_only OR u.mfa_secret IS NULL OR s.created_at>now()-interval '5 minutes')`,[hash(token)]);
   if(req.session)await pool.query("UPDATE sessions SET last_seen_at=now() WHERE token_hash=$1 AND last_seen_at<now()-interval '1 minute'",[req.session.token_hash]);
  }
  next();
+}
+// Call after locking the user when a request may have waited behind a revocation.
+export async function requireLiveSession(db,req){
+ if(!await one(db,`SELECT id FROM sessions WHERE user_id=$1 AND token_hash=$2 AND expires_at>clock_timestamp()
+  AND last_seen_at>clock_timestamp()-interval '30 minutes' AND (mfa_verified OR recovery_only OR created_at>clock_timestamp()-interval '5 minutes') FOR SHARE`,
+  [req.session.id,req.session.token_hash]))throw httpError(401,'Sign in again');
 }
 export function signedIn(req){if(!req.session||req.session.status==='suspended'||(req.session.role==='admin'&&!req.session.staff_active))throw httpError(401,'Sign in required');}
 export function auth(req,res,next){signedIn(req);if(req.session.recovery_only||req.session.mfa_recovery_required)throw httpError(403,'Complete authenticator recovery');if(req.session.mfa_enabled&&(!req.session.mfa_verified||(req.session.passkey_enrolled&&req.session.mfa_method!=='passkey')))throw httpError(403,'Complete two-factor sign-in');next();}
@@ -86,7 +92,7 @@ export function authRoutes(app,limiter){
  app.post('/api/mfa/login',limiter,async(req,res)=>{
   signedIn(req);if(!req.session.mfa_enabled||req.session.recovery_only||req.session.mfa_recovery_required||req.session.mfa_verified)throw httpError(403,'Sign in first');
   await throttle('mfa:'+req.session.id);
-  const s=await tx(async db=>{await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.session.id]);if(await one(db,'SELECT id FROM passkeys WHERE user_id=$1 LIMIT 1',[req.session.id]))throw httpError(403,'Use your enrolled passkey or a recovery code');await consumeMfa(db,req.session.id,req.body.code,null,false); await audit(db,req.session.id,'auth.mfa',req.session.id);return sessionFor(db,req,req.session.id,true,req.session.token_hash)});
+  const s=await tx(async db=>{await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.session.id]);await requireLiveSession(db,req);if(await one(db,'SELECT id FROM passkeys WHERE user_id=$1 LIMIT 1',[req.session.id]))throw httpError(403,'Use your enrolled passkey or a recovery code');await consumeMfa(db,req.session.id,req.body.code,null,false); await audit(db,req.session.id,'auth.mfa',req.session.id);return sessionFor(db,req,req.session.id,true,req.session.token_hash)});
   setSession(res,s);
  });
  app.post('/api/mfa/setup',limiter,auth,async(req,res)=>{
@@ -121,6 +127,7 @@ export function authRoutes(app,limiter){
   const s=await tx(async db=>{
    const u=await one(db,'SELECT * FROM users WHERE id=$1 FOR UPDATE',[id]);
    if(!u||u.status==='suspended'||!u.mfa_secret)throw httpError(403,'Authentication failed');
+   await requireLiveSession(db,req);
    const matched=await one(db,'UPDATE recovery_codes SET used_at=now() WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL RETURNING user_id',[id,hash(code)]);
    if(!matched)throw httpError(403,'Invalid or already used recovery code');
    await db.query('UPDATE users SET mfa_recovery_required=true,mfa_pending=NULL WHERE id=$1',[id]);
@@ -162,6 +169,8 @@ export function authRoutes(app,limiter){
  app.post('/api/account/sessions/revoke',limiter,auth,async(req,res)=>{
   const id=req.body.id?uuid(req.body.id):null;
   await tx(async db=>{
+   await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.session.id]);
+   if(req.session.mfa_enabled)await requireLiveSession(db,req);
    await db.query('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2 AND ($3::uuid IS NULL OR id=$3)',[req.session.id,req.session.token_hash,id]);
    await audit(db,req.session.id,'auth.sessions_revoked',id||req.session.id);
   });res.json({ok:true});

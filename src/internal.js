@@ -42,7 +42,7 @@ export function internalRoutes(app,limit,transferLimit){
    one(pool,"SELECT (SELECT value FROM settings WHERE key='funds_paused') AS paused,terms_current($1) AS accepted,member_compliance_ready($1) AS verified,(SELECT mode FROM spend_holds WHERE member_id=$1 AND released_at IS NULL) restriction",[id])
   ]);
   res.json({named:named.rows,balances:balances.rows,people:people.rows,history:history.rows,
-   restriction:policy.restriction,enabled:policy.restriction!=='frozen'&&config.internal&&policy.paused===false&&policy.accepted&&policy.verified&&req.session.mfa_enabled,accepted:policy.accepted});
+   restriction:req.session.spending_frozen?'frozen':policy.restriction,enabled:!req.session.spending_frozen&&policy.restriction!=='frozen'&&config.internal&&policy.paused===false&&policy.accepted&&policy.verified&&req.session.mfa_enabled,accepted:policy.accepted});
  });
  app.post('/api/payments/accounts',auth,memberOnly,limit,async(req,res)=>{
   const user=req.session.id,label=requiredText(req.body.label,48);

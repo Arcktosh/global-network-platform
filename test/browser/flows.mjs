@@ -26,7 +26,16 @@ try{
  await page.getByRole('button',{name:'Create account'}).click();
  await heading('Welcome back');
  await login('fixture-member@example.test',9,'member');
- await nav('agreements','Agreements');
+ // Grouping must preserve every authorized page and omit staff links.
+ assert.equal(await page.locator('nav .nav-item').count(),27);
+ assert.equal(await page.locator('nav a[href="#freezes"]').count(),0);
+ await page.keyboard.press('Control+k');
+ const find=page.getByRole('searchbox',{name:'Find a page'});
+ await find.fill('no such page');
+ await page.getByText('No matching pages').waitFor();
+ await find.fill('agreem');
+ await find.press('Enter');
+ await heading('Agreements');
  await page.getByLabel('I accept Test terms',{exact:false}).check();
  await page.getByRole('button',{name:'Accept agreement'}).click();
  await page.getByText(/^Accepted /).waitFor();
@@ -61,6 +70,8 @@ try{
  const member=page.locator('form[data-action="privacy-request"]');await member.locator('[name="type_code"]').selectOption('access');await member.locator('[name="description"]').fill('Synthetic browser privacy request');await member.getByRole('button',{name:'Submit request'}).click();await page.getByText('Synthetic browser privacy request',{exact:true}).waitFor();
  await signout();
  await login('fixture-admin@example.test',7);await nav('privacy-admin','Privacy management');
+ assert.equal(await page.locator('nav .nav-item').count(),36);
+ await nav('freezes','Member freezes');
  await nav('members','Members');
  await page.getByLabel('Search records').fill('registration@example.test');
  await page.getByRole('button',{name:'Search',exact:true}).click();
@@ -104,6 +115,21 @@ try{
  await page.locator('input[name="show-news"]:not(:checked)').waitFor();
  await nav('dashboard','Overview');
  assert.equal(await page.getByRole('heading',{name:'Recent updates'}).count(),0);
+ await page.getByRole('button',{name:'Open navigation'}).click();
+ await page.locator('.drawer[open]').waitFor();
+ await page.keyboard.press('Escape');
+ await page.locator('.drawer[open]').waitFor({state:'detached'});
+ await page.getByRole('button',{name:'Open navigation'}).click();
+ await find.fill('protec');
+ await page.locator('nav a[href="#protection"]').click();
+ await heading('Account protection');
+ await page.getByText('Security activity',{exact:true}).waitFor();
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.locator('[name="stop_plans"]').check();
+ await page.getByRole('button',{name:'Freeze spending',exact:true}).click();
+ await page.getByRole('button',{name:'Request release',exact:true}).waitFor();
+ await page.locator('.frozen-warning').waitFor();
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  const manifest=await (await page.request.get(base+'/manifest.webmanifest')).json();
  assert.equal(manifest.display,'standalone');
  assert.equal((await page.request.get(base+manifest.icons[1].src)).status(),200);

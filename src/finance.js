@@ -2,7 +2,7 @@ import {requireTerms} from './membership.js';
 import {enforceLimits,createOrderReview} from './governance.js';
 import {config} from './config.js';
 import {pool,one,tx,audit,alert} from './db.js';
-import {auth,permit,consumeMfa} from './auth.js';
+import {auth,permit,consumeMfa,requireLiveSession} from './auth.js';
 import {verifiedRequirements} from './documents.js';
 import {httpError,uuid,positiveUnits,requiredText,hash,equal,gatewaySignature} from './security.js';
 export async function accounts(db,user,asset){
@@ -22,8 +22,10 @@ export async function runCommand(req,fingerprint,fn,{internal=false,recipient,re
  const {id}=req.session,key=uuid(req.body.key);
  return tx(async db=>{
   await db.query('SELECT id FROM users WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[recipient?[id,recipient,...recipients]:[id,...recipients]]);
+  await requireLiveSession(db,req);
   const prior=await one(db,'SELECT fingerprint,response FROM commands WHERE user_id=$1 AND key=$2',[id,key]);
   if(prior){if(prior.fingerprint!==fingerprint)throw httpError(409,'Idempotency key already used for a different command');return prior.response;}
+  if(await one(db,'SELECT id FROM member_freezes WHERE member_id=$1 AND released_at IS NULL',[id]))throw httpError(409,'Spending frozen');
   await db.query('SELECT pg_advisory_xact_lock_shared(702001)');
   await requireTerms(db,id);
   if(!(internal?config.internal:config.gateway)||await isPaused(db,true))throw httpError(423,'Financial operations are disabled');
@@ -44,7 +46,7 @@ export function financeRoutes(app,financialLimiter){
     LEFT JOIN accounts p ON p.asset_id=a.id AND p.user_id=$1 AND p.kind='payment'
     LEFT JOIN accounts h ON h.asset_id=a.id AND h.user_id=$1 AND h.kind='hold'
     LEFT JOIN deposit_addresses d ON d.asset_id=a.id AND d.user_id=$1 WHERE a.active OR v.id IS NOT NULL ORDER BY a.symbol,a.network`,[id])).rows;
-  const enabled=config.gateway&&!await isPaused(pool)&&await memberEligible(pool,user);
+  const enabled=!req.session.spending_frozen&&config.gateway&&!await isPaused(pool)&&await memberEligible(pool,user);
   res.json({enabled,agreementsCurrent:(await one(pool,'SELECT terms_current($1) ok',[id])).ok,gatewayConfigured:config.gateway,paused:await isPaused(pool),assets:rows.map(r=>({...r,address:enabled&&r.active&&r.policy_enabled?r.address:null}))});
  });
  app.get('/api/finance/history',auth,async(req,res)=>res.json((await pool.query(`SELECT j.id,j.amount::text,j.kind,j.created_at,a.symbol,a.network,a.scale,

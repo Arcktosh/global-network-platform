@@ -67,11 +67,13 @@ async function accept(db,id,version){
 export function membershipRoutes(app,limit){
  app.get('/api/admin/overview',admin,async(req,res)=>{
   const counts=await one(pool,`SELECT
+    (SELECT count(*)::int FROM release_requests WHERE decision IS NULL AND expires_at>now()) releases,
     (SELECT count(*)::int FROM tickets WHERE status='pending') tickets,
     (SELECT count(*)::int FROM users WHERE role='member' AND status='pending') members,
     (SELECT count(*)::int FROM threads WHERE status='open') conversations,
     (SELECT count(*)::int FROM compliance_cases WHERE status='submitted') assessments`);
   res.json({
+   releases:hasPermission(req,'members.suspend')?counts.releases:undefined,
    tickets:hasPermission(req,'tickets.review')?counts.tickets:undefined,
    members:hasPermission(req,'members.read')?counts.members:undefined,
    conversations:hasPermission(req,'support.manage')?counts.conversations:undefined,

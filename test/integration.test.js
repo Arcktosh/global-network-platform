@@ -206,12 +206,18 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  // Exercise a separate listener for independent request budgets without changing application limits.
  const services=createApp().listen(0,'127.0.0.1');
  await new Promise(resolve=>services.once('listening',resolve));
- const previousBase=base;
+ const previousBase=base,peer=new Client();
  base='http://127.0.0.1:'+services.address().port;
  try{
   console.info('Starting member services and commerce');
-  await (await import('./member-services.js')).memberServices({admin,approver,adminMfa,approverMfa,member,m,payee:new Client(),password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool,base});
+  await (await import('./member-services.js')).memberServices({admin,approver,adminMfa,approverMfa,member,m,payee:peer,password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool,base});
  }finally{base=previousBase;services.close();}
+ const protectionApp=createApp().listen(0,'127.0.0.1');
+ await new Promise(resolve=>protectionApp.once('listening',resolve));
+ base='http://127.0.0.1:'+protectionApp.address().port;
+ try{
+  await (await import('./protection.js')).protection({member,m,other:peer,admin,adminMfa,approver,approverMfa,fresh,pool,runtimePool,asset,ac});
+ }finally{base=previousBase;protectionApp.close();}
  // Password reset revokes every existing session without weakening MFA.
  await assert.rejects(runtimePool.query('SELECT payload FROM mail_outbox LIMIT 1'),/permission denied/);
  const before=(await member.call('/account/sessions'));assert(before.some(x=>x.current));
