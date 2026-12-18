@@ -14,6 +14,6 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "public/**/*.ts"],
-  "exclude": ["public/sw.ts", "dist", "node_modules"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "client/**/*.ts"],
+  "exclude": ["client/sw.ts", "dist", "node_modules"]
 }

@@ -55,7 +55,9 @@ For a local synthetic document-only demonstration, set `ALLOW_UNSCANNED_DEMO=tru
 
 Run `npm ci --ignore-scripts` at the repository root. This installs the locked compiler and browser test dependencies. Use `npm run typecheck` for strict checks without emitting files. Use `npm run build` after changing code, SQL or static assets and before running migrations, workers, restore drills or the server. Build in a separate checkout from any running service because the build replaces `dist/`.
 
-The server, web client, service worker, Node utilities and tests are TypeScript. Relative imports use the emitted `.js` extension for Node ESM and native browser modules. The service worker uses its own Web Worker library configuration and emits a classic script. The build copies migration SQL byte for byte and stages HTML and CSS beside the compiled client. Only `dist/public/` is served.
+The server, web client, service worker, Node utilities and tests are TypeScript. Relative imports use the emitted `.js` extension for Node ESM and native browser modules. The service worker uses its own Web Worker library configuration and emits a classic script. The build copies migration SQL byte for byte and stages HTML and CSS beside the compiled client. Only `dist/client/` is served.
+
+Browser sources live in `client/`. Vercel stages only the compiled contents of `dist/client/` in its generated `public/` directory. The Docker release uses `dist/client/` directly.
 
 The two-stage Docker build compiles in a builder and copies the compiled application, public assets and SQL into the restricted image. Development packages, TypeScript sources and tests stay out of the runtime image. Compose and maintenance commands use the same compiled entry points. This conversion requires no new database migration.
 

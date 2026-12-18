@@ -1,4 +1,4 @@
-import type {ApiRecord} from '../public/contracts.js';
+import type {ApiRecord} from '../client/contracts.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {notifyRenewals} from '../src/management.js';

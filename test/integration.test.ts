@@ -1,4 +1,4 @@
-import type {Result,ApiRecord} from '../public/contracts.js';
+import type {Result,ApiRecord} from '../client/contracts.js';
 import type {Authenticator} from './fixtures.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';

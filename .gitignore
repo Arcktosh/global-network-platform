@@ -10,3 +10,6 @@ coverage/
 deploy/*.env
 deploy/.release.lock
 dist/
+
+# Compiled browser assets staged by Vercel
+/public/

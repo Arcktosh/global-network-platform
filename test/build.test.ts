@@ -15,8 +15,8 @@ test('release assets include the exact SQL checked by migrations and recovery', 
 });
 
 test('every browser module is emitted and only public assets are staged',async()=>{
- const original=new URL('../../public/',import.meta.url);
- const staged=new URL('../public/',import.meta.url);
+ const original=new URL('../../client/',import.meta.url);
+ const staged=new URL('../client/',import.meta.url);
  const expected=(await readdir(original)).map(file=>file.replace(/\.ts$/,'.js')).sort();
  assert.deepEqual((await readdir(staged)).sort(),expected);
  assert(expected.every(file=>/\.(js|html|css)$/.test(file)));

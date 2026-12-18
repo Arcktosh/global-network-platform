@@ -1,5 +1,5 @@
 import type {Pool} from 'pg';
-import type {ApiRecord,Result} from '../public/contracts.js';
+import type {ApiRecord,Result} from '../client/contracts.js';
 export interface Authenticator {id:string; secret:Buffer; codes:string[]}
 interface TestClient {
  call<P extends string,M extends string='GET'>(path:P,method?:M,body?:unknown,expected?:number,origin?:string):Promise<Result<P,M>>;

@@ -61,7 +61,7 @@ export function createApp(){
  operationsRoutes(app);
  app.get('/healthz',async(req,res)=>{await pool.query('SELECT 1');res.json({ok:true})});
  app.get('/readyz',async(req,res)=>{try{await assertReady(pool);res.json({ready:true});}catch{res.status(503).json({ready:false});}});
- app.use(express.static(fileURLToPath(new URL('../public/',import.meta.url)),{index:'index.html',maxAge:0}));
+ app.use(express.static(fileURLToPath(new URL('../client/',import.meta.url)),{index:'index.html',maxAge:0}));
  app.use((req,res)=>res.status(404).json({error:'Not found'}));
  app.use((err:Error & {status?:number;code?:string},req:import('express').Request,res:import('express').Response,next:import('express').NextFunction)=>{
   if(res.headersSent)return next(err);

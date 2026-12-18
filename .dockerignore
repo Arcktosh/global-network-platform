@@ -5,8 +5,8 @@
 !src/**
 !db/
 !db/**
-!public/
-!public/**
+!client/
+!client/**
 !tsconfig*.json
 !scripts/
 !scripts/*.ts
