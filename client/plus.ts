@@ -1,8 +1,8 @@
 import type {ApiRecord,UI,Fields,Finance} from './contracts.js';
+export function plus(signal:AbortSignal,{api,e,card,header,row,chip,input,form,hidden,option,select,btn,textArea,securityFields,money,units,date,checkbox}: Pick<UI,'api'|'e'|'card'|'header'|'row'|'chip'|'input'|'form'|'hidden'|'option'|'select'|'btn'|'textArea'|'securityFields'|'money'|'units'|'date'|'checkbox'>){
 let promptEvent:(Event & {prompt:()=>Promise<void>})|undefined;
-window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();if('prompt' in event && typeof event.prompt==='function')promptEvent=event as typeof promptEvent & Event;});
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();if('prompt' in event && typeof event.prompt==='function')promptEvent=event as typeof promptEvent & Event;},{signal});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
-export function plus({api,e,card,header,row,chip,input,form,hidden,option,select,btn,textArea,securityFields,money,units,date,checkbox}: Pick<UI,'api'|'e'|'card'|'header'|'row'|'chip'|'input'|'form'|'hidden'|'option'|'select'|'btn'|'textArea'|'securityFields'|'money'|'units'|'date'|'checkbox'>){
  let offset=0,filters:Fields={},query='';
  const link=(page:string,title:string)=>'<a class="button secondary" href="#'+e(page)+'">'+e(title)+'</a>';
  const info=(value:unknown)=>'<p class="notice">'+e(value)+'</p>';

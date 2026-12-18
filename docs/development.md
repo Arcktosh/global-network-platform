@@ -8,7 +8,6 @@ Use Node.js 24 and an isolated PostgreSQL 16 or 17 database. Keep test clusters 
 
 ```bash
 npm ci --ignore-scripts
-npm run build
 cp -n .env.example .env
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
@@ -18,28 +17,38 @@ Save the generated value privately in `DATA_KEY` in the local `.env`. Keep the s
 For a disposable checkout with one local database owner, use the following bootstrap commands in Bash. On a deployment, run migrations and bootstrap under separate administrative credentials and use the [restricted runtime logins](deployment.md) for normal operation.
 
 ```bash
-npm run migrate
+npm run dev:migrate
 export BOOTSTRAP_NAME='Local administrator'
 export BOOTSTRAP_EMAIL='owner@example.test'
 read -rs -p 'Admin password (16–128 characters) ' BOOTSTRAP_PASSWORD
 export BOOTSTRAP_PASSWORD
-npm run admin:create
+npm run dev:admin
 unset BOOTSTRAP_NAME BOOTSTRAP_EMAIL BOOTSTRAP_PASSWORD
-npm start
+npm run dev
 ```
 
 Open [the local workspace](http://localhost:3000), sign in and enroll the administrator authenticator. Use separate staff identities for independent approvals. Register a member in another browser profile. Follow [onboarding](onboarding.md) for verification and email delivery.
 
 When the scanner is unavailable, uploads remain quarantined. `ALLOW_UNSCANNED_DEMO=true` is for synthetic local demonstrations only. Demo files do not satisfy the clean-document requirement. Leave the gateway and internal transfers disabled and funds paused.
 
+## Development server
+
+After initial setup, run `npm run dev` from the repository root. [The development launcher](../scripts/dev.ts) checks database readiness, compiles the service worker and starts Express and Next.js on a single loopback listener. Keep `PORT` and `APP_ORIGIN` in sync. The defaults are `3000` and `http://localhost:3000`. Open the configured origin so cookies and origin checks work. Try [registration](http://localhost:3000/register/) or [sign-in](http://localhost:3000/login/).
+
+Next.js refreshes frontend edits automatically. Restart the command after changing server code, the worker or environment variables. Run `npm run dev:migrate` when new SQL migrations arrive. The development launcher refuses enabled settlement or internal transfers. It relaxes the page script policy locally for Fast Refresh. Never expose this listener publicly.
+
 ## Build outputs
 
-The compiler checks Node, browser and test modules under strict TypeScript. The service worker has its own compiler configuration. Source imports use the emitted `.js` extension for ESM. The build replaces `dist/`, so use a separate checkout from any running service. Rebuild after changes to source, SQL, HTML or CSS. Run standalone workers, migrations and restore tools only after a build.
+The release build replaces `dist/`. Stop the development server before building in the same checkout. Rebuild after editing source, SQL or styles. Use the compiled commands for deployment, workers and restore tools.
 
 | Command | Purpose |
 | --- | --- |
-| `npm run typecheck` | Check both TypeScript projects without emitting files |
-| `npm run build` | Compile into `dist/` and stage the exact SQL and client assets |
+| `npm run dev:migrate` | Apply SQL to the configured development database |
+| `npm run dev:admin` | Create the initial local administrator with the bootstrap variables above |
+| `npm run dev` | Start Next.js and the Express API together |
+| `npm run typecheck` | Check the server, tests, service worker, React application and development launcher |
+| `npm run build` | Compile server and test code, stage SQL and export the Next.js portal to `dist/web/` |
+| `npm start` | Serve the compiled release after database provisioning |
 | `npm run docs:api` | Regenerate the route reference directly from TypeScript |
 | `npm test` | Rebuild and run the test suite. Integration is skipped without a test database |
 | `npm run test:integration` | Rebuild and run the database suite alone |

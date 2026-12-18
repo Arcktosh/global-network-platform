@@ -29,13 +29,17 @@ import {passkeyRoutes} from './api/passkeys.js';
 import {staffRoutes} from './api/staff.js';
 import {assuranceRoutes} from './api/assurance.js';
 import {complianceRoutes} from './api/compliance.js';
-export function createApp(){
+import {staticPortal,staticChunks} from './web.js';
+export function createApp(devPortal?:express.RequestHandler){
+ if(devPortal && config.prod)throw Error('Development middleware is disabled in production');
  const app=express();
  app.disable('x-powered-by');
  if(config.trustProxy)app.set('trust proxy',1);
  app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'","data:"],connectSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:config.prod?[]:null}},strictTransportSecurity:config.prod?undefined:false}));
  app.use((req,res,next)=>{res.set('Cache-Control','no-store');next()});
  const limit=(windowMs:number,limit:number)=>rateLimit({windowMs,limit,standardHeaders:'draft-8',legacyHeaders:false,message:{error:'Too many requests. Please try again later.'}});
+ // Next's content-addressed chunks must not consume the API request budget.
+ if(!devPortal)app.use('/_next/static',staticChunks());
  app.use(limit(60000,240));
  gatewayRoutes(app,express.raw({type:'application/json',limit:'64kb'}),limit(60000,120));
  app.use('/api',express.json({limit:'64kb'}),loadSession,csrf);
@@ -62,7 +66,11 @@ export function createApp(){
  statementRoutes(app);
  operationsRoutes(app);
  healthRoutes(app);
- app.use(express.static(fileURLToPath(new URL('../client/',import.meta.url)),{index:'index.html',maxAge:0}));
+ const portal=devPortal??staticPortal();
+ app.use((req,res,next)=>{
+  if(!['GET','HEAD'].includes(req.method)||/^\/(api|gateway)(\/|$)/i.test(req.path))return next();
+  return portal(req,res,next);
+ });
  app.use((req,res)=>res.status(404).json({error:'Not found'}));
  app.use((err:Error & {status?:number;code?:string},req:import('express').Request,res:import('express').Response,next:import('express').NextFunction)=>{
   if(res.headersSent)return next(err);

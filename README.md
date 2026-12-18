@@ -1,6 +1,6 @@
 # Global Network Platform
 
-A TypeScript platform for members, vendors and administrators. Members register, submit verification documents, communicate with staff and manage accounts. Staff review documents, set policies and investigate financial activity. PostgreSQL stores the configurable forms, agreements, approval rules and ledger.
+A TypeScript platform for members, vendors and administrators, built with the Next.js App Router, React, Express and PostgreSQL. Members register, submit verification documents, communicate with staff and manage accounts. Staff review documents, set policies and investigate financial activity. PostgreSQL stores the configurable forms, agreements, approval rules and ledger.
 
 **Use synthetic data for evaluation.** Live custody and settlement remain disabled. Before accepting real funds or identity documents, review the [security and launch requirements](SECURITY.md).
 
@@ -12,11 +12,18 @@ Use Node.js 24, npm and a dedicated PostgreSQL 16 or 17 database. Run these comm
 
 ```bash
 npm ci --ignore-scripts
-npm run typecheck
-npm run build
+cp -n .env.example .env
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-Follow [local setup](docs/development.md) to configure the database, generate an encryption key and create the first administrator. The application has no default credentials. After setup, run `npm start` and open [localhost:3000](http://localhost:3000).
+Save the generated key in `DATA_KEY` and set `DATABASE_URL` in the local `.env`. Keep the same key when reconnecting to existing data. See [first checkout](docs/development.md#first-checkout) for administrator setup. There are no default credentials.
+
+```bash
+npm run dev:migrate
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). One command starts Next.js and the API on the same origin. On subsequent starts, use `npm run dev` alone unless there are new migrations. For a production build use `npm run build` followed by `npm start` with a provisioned database.
 
 ## Platform capabilities
 
@@ -34,7 +41,8 @@ Follow [local setup](docs/development.md) to configure the database, generate an
 
 | Path | Responsibility |
 | --- | --- |
-| [client/](client/) | Browser interface, localization and service worker |
+| [client/app/](client/app/) | Next.js pages, authentication, navigation and dashboards |
+| [client/](client/) | Session controller, feature screens, localization and service worker |
 | [src/api/](src/api/) | HTTP paths, access guards and calls to named services |
 | [src/guards.ts](src/guards.ts) and [src/http.ts](src/http.ts) | Authentication, permission checks, request fields, cookies and response formatting |
 | [src/services/](src/services/) | Business rules, ownership, transactions and database queries |

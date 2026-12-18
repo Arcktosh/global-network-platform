@@ -18,6 +18,14 @@ try{
  async function signout(){await page.getByRole('button',{name:'Sign out',exact:true}).click();await heading('Welcome back');}
  await page.goto(base);
  assert.equal((await page.request.get(base+'/app.ts')).status(),404);
+ const home=await page.request.get(base);
+ const policy=home.headers()["content-security-policy"]?.split(";").find(item=>item.trim().startsWith("script-src "));
+ assert(policy?.includes("sha256-")&&!policy.includes("unsafe-inline")&&!policy.includes("unsafe-eval"));
+ assert.equal((await page.request.get(base+"/controller.js")).status(),404);
+ assert.equal((await page.request.get(base+"/app/page.tsx")).status(),404);
+ await page.goto(base+"/register/");await heading("Create your account");
+ await page.goto(base+"/forgot-password/");await heading("Forgot your password?");
+ await page.goto(base+"/login/");await heading("Welcome back");
  assert.equal((await page.request.get(base+'/sw.js')).status(),200);
  await page.getByRole('button',{name:'Create account'}).click();
  await page.locator('select[name^="custom:"]').selectOption('South');
@@ -30,7 +38,7 @@ try{
  await login('fixture-member@example.test',9,'member');
  // Grouping must preserve every authorized page and omit staff links.
  assert.equal(await page.locator('nav .nav-item').count(),27);
- assert.equal(await page.locator('nav a[href="#freezes"]').count(),0);
+ assert.equal(await page.locator('nav a[href="/freezes/"]').count(),0);
  await page.keyboard.press('Control+k');
  const find=page.getByRole('searchbox',{name:'Find a page'});
  await find.fill('no such page');
@@ -38,6 +46,7 @@ try{
  await find.fill('agreem');
  await find.press('Enter');
  await heading('Agreements');
+ assert.equal(new URL(page.url()).pathname,'/agreements/');
  await page.getByLabel('I accept Test terms',{exact:false}).check();
  await page.getByRole('button',{name:'Accept agreement'}).click();
  await page.getByText(/^Accepted /).waitFor();
@@ -123,7 +132,7 @@ try{
  await page.locator('.drawer[open]').waitFor({state:'detached'});
  await page.getByRole('button',{name:'Open navigation'}).click();
  await find.fill('protec');
- await page.locator('nav a[href="#protection"]').click();
+ await page.locator('nav a[href="/protection/"]').click();
  await heading('Account protection');
  await page.getByText('Security activity',{exact:true}).waitFor();
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

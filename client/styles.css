@@ -112,3 +112,5 @@ body:has(.drawer[open]){overflow:hidden}
  .top-right{gap:7px;min-width:0}
  .drawer .sidebar .brand{max-height:25%;overflow:auto}
 }
+
+.feature-view{display:contents}

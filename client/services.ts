@@ -19,9 +19,6 @@ export function services({api,e,card,header,row,chip,input,form,hidden,option,se
     '<input '+attrs+' type="'+e(f.kind)+'" maxlength="300" value="'+e(value)+'">')+'</label>';
   }).join('');
  }
- function registration(d:ApiRecord){
-  return custom(d.fields)+d.terms.map((a:ApiRecord)=>disclosure(a.title+' · v'+a.version,details(a))+consent(a,'term:'+a.id)).join('');
- }
  function registrationData(data:Fields){
   return {name:data.name,email:data.email,password:data.password,fields:fieldValues(data),
    accepted:Object.entries(data).filter(([k])=>k.startsWith('term:')).map(([,v])=>v)};
@@ -153,5 +150,5 @@ export function services({api,e,card,header,row,chip,input,form,hidden,option,se
    default:throw Error('Unknown action');
   }
  }
- return {registration,registrationData,extras,submit,pages:{payments,beneficiaries,agreements,vendor,vendors,setup,reports}};
+ return {registrationData,extras,submit,pages:{payments,beneficiaries,agreements,vendor,vendors,setup,reports}};
 }
