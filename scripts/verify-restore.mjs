@@ -40,6 +40,7 @@ try{
   const data=decrypt(r.payload,'mail:'+r.id);try{const m=JSON.parse(data.toString('utf8'));if(typeof m.subject!=='string'||typeof m.body!=='string')throw Error('Restored mail format invalid');}finally{data.fill(0);}
  });
  const encryptedCases=[
+  ['push_devices','id',[['data','push:']]],['nomination_reviews','id',[['note','succession:']]],
   ['member_answers','id',[['value','member-answer:']]],['vendor_profiles','id',[['registration','vendor:']]],
   ['privacy_requests','id',[['description','privacy-request:']]],
   ['privacy_decisions','id',[['response','privacy-response:'],['decision_note','privacy-decision:']]],

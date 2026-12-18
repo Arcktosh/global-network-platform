@@ -58,6 +58,7 @@ export function internalRoutes(app,limit,transferLimit){
   await tx(async db=>{
    await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user]);
    if(!await one(db,'SELECT id FROM payment_accounts WHERE id=$1 AND user_id=$2 AND archived_at IS NULL FOR UPDATE',[id,user]))throw httpError(404,'Account unavailable');
+   if(await one(db,"SELECT id FROM account_shares WHERE account_id=$1 AND state<>'revoked' UNION ALL SELECT id FROM nominations WHERE account_id=$1 AND state NOT IN ('declined','revoked')",[id]))throw httpError(409,'Resolve account sharing and nominations first');
    if(await one(db,'SELECT id FROM accounts WHERE payment_account=$1 AND balance<>0',[id]))throw httpError(409,'Empty the account before archiving');
    if(await one(db,"SELECT id FROM beneficiaries WHERE source_account=$1 AND state<>'removed'",[id]))throw httpError(409,'Remove the linked beneficiary connections first');
    if(await one(db,"SELECT p.id FROM transfer_plans p JOIN accounts a ON a.id IN (p.source_id,p.destination_id) WHERE p.state='active' AND a.payment_account=$1",[id]))throw httpError(409,'Cancel linked payment plans first');

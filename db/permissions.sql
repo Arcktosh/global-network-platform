@@ -132,3 +132,18 @@ GRANT INSERT(vendor_id,asset_id,title,description,price),UPDATE(retired_at) ON c
 GRANT INSERT(item_id,quantity) ON vendor_invoices TO gnp_runtime;
 GRANT UPDATE(org_id) ON platform_brand TO gnp_runtime;
 GRANT INSERT,UPDATE ON notice_templates TO gnp_runtime;
+
+-- Phase 11
+GRANT SELECT ON basket_items,order_lines,order_events,payment_requests,account_shares,payment_proposals,nominations,nomination_reviews,dashboard_widgets,dashboard_layout,daily_reports,push_devices TO gnp_runtime;
+GRANT INSERT,UPDATE(quantity),DELETE ON basket_items TO gnp_runtime;
+GRANT INSERT(subscription) ON catalog_items TO gnp_runtime;
+GRANT INSERT(listing) ON transfer_plans TO gnp_runtime;
+GRANT INSERT(posting,subscription_plan) ON vendor_invoices TO gnp_runtime;
+GRANT INSERT ON order_lines,order_events,nomination_reviews,daily_reports TO gnp_runtime;
+GRANT INSERT(link_id,asset_id,amount,memo,expires_at),UPDATE(state,posting) ON payment_requests TO gnp_runtime;
+GRANT INSERT(account_id,owner_id,partner_id,mode),UPDATE(state) ON account_shares TO gnp_runtime;
+GRANT INSERT(share_id,link_id,asset_id,amount),UPDATE(state,posting) ON payment_proposals TO gnp_runtime;
+GRANT INSERT(account_id,owner_id,nominee_id),UPDATE(state) ON nominations TO gnp_runtime;
+GRANT INSERT,UPDATE(widgets) ON dashboard_layout TO gnp_runtime;
+GRANT INSERT(id,member_id,endpoint_hash,data),UPDATE(last_sent,attempts,available_at),DELETE ON push_devices TO gnp_runtime;
+GRANT INSERT(cart_digest) ON vendor_invoices TO gnp_runtime;

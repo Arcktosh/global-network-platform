@@ -63,3 +63,7 @@ main[tabindex="-1"]:focus{outline:none}
 .trend{display:grid;grid-template-columns:auto minmax(36px,1fr) minmax(0,1fr);gap:12px;align-items:center;font-size:.88rem;padding:8px 0;font-variant-numeric:tabular-nums}
 .trend progress{width:100%;accent-color:var(--accent)}
 .trend span{text-align:right;overflow-wrap:anywhere}
+.dashboard-layout{grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));align-items:start}
+.dashboard-layout .card:has(.list-row){grid-column:span 1}
+.pagehead .button+.button{margin-inline-start:6px}
+.doc .form-row{align-items:end}

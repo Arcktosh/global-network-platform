@@ -73,19 +73,21 @@ export async function memberServices({admin,approver,adminMfa,approverMfa,member
  assert(!(JSON.stringify(await payee.call('/finance/statement'))).includes('Medical'));
  await (await import("./automation.js")).automation({pool,runtimePool,admin,adminMfa,member,payee,m,target,asset,pocket,request,fresh,base});
  await (await import("./management.js")).storeTest({payee,target,asset,member,fresh});
+ await (await import('./member-plus.js')).shop({payee,member,m,target,asset,pocket,request,pool,fresh});
  await decide('suspended','approved');
  await send(await transfer('5'),409);
  await member.call(path,'POST',{state:'removed',...await fresh(m)});
  await send(await transfer('5'),409);
  const personal=await member.call('/payments/beneficiaries','POST',{number,label:'Another member',vendor:false,...await fresh(m)},201);
  await payee.call('/payments/beneficiaries/'+personal.id,'POST',{state:'confirmed',...await fresh(target)});
- await send({...await transfer('20'),beneficiary:personal.id});
+ await (await import('./member-plus.js')).share({admin,approver,adminMfa,approverMfa,member,m,payee,target,personal,number,pocket,asset,fresh,pool});
+ await send({...await transfer('12'),beneficiary:personal.id});
  await member.call('/payments/accounts/'+pocket.id+'/archive','POST',{});
  await assert.rejects(pool.query("INSERT INTO payment_accounts(user_id,label) SELECT user_id,lower(label) FROM payment_accounts WHERE id=$1",[pocket.id]),{code:'23505'});
  const today=new Date().toISOString().slice(0,10);
  const report=await admin.call('/admin/internal-report?from='+today+'&to='+today);
- assert.equal(report.find(r=>r.activity==='member_transfer').total,'20');
- assert.equal(report.find(r=>r.activity==='vendor_payment').total,'25');
+ assert.equal(report.find(r=>r.activity==='member_transfer').total,'14');
+ assert.equal(report.find(r=>r.activity==='vendor_payment').total,'32');
  assert((await admin.call('/admin/member-report')).some(r=>r.category==='Vendors'));
  await payee.call('/admin/member-report','GET',undefined,403);
  // A recurring beneficiary payment executes once under a race. Password recovery revokes the remaining mandate.

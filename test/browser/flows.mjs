@@ -71,6 +71,8 @@ try{
  await page.getByText('Fixture Services',{exact:true}).waitFor();
  await nav('reports','Network reports');
  await nav('payment-review','Payment review');
+ await nav('daily','Daily reconciliation');
+ await nav('succession','Succession review');
  for(const [path,name] of [['analytics','Financial analytics'],['markets','Currencies and rates'],['roles','Role hierarchy'],['identity','Organizations and notices'],['holds','Spending restrictions']])await nav(path,name);
  await nav("operations","Operations");await page.getByText("No active alerts",{exact:true}).waitFor();await nav("privacy-admin","Privacy management");
  const propose=page.locator('form[data-action="privacy-propose"]');await propose.locator('[name="response"]').fill('Synthetic verified browser response');await propose.locator('[name="password"]').fill('synthetic-ui-password');await propose.locator('[name="code"]').fill(totp(0,7));await propose.getByRole('button',{name:'Propose response'}).click();await page.getByText('Independent reviewer required.',{exact:true}).waitFor();
@@ -91,8 +93,19 @@ try{
  await page.getByText('Download PDF',{exact:true}).click();
  assert.match((await file).suggestedFilename(),/\.pdf$/);
  await nav('privacy','Privacy requests');await page.getByText('Synthetic verified browser response',{exact:false}).waitFor();
- for(const [path,name] of [['portfolio','Portfolio'],['store','Vendor stores'],['payroll','Bulk payments'],['plans','Payment plans'],['invoices','Invoices'],['history','Payment history'],['agreements','Agreements'],['payments','Payment accounts'],['beneficiaries','Beneficiaries'],['vendor','Vendor account']]){
+ for(const [path,name] of [['cart','Shopping cart'],['store-orders','Store orders'],['transactions','Transaction search'],['requests','Payment requests'],['sharing','Shared accounts'],['preferences','Dashboard settings'],['portfolio','Portfolio'],['store','Vendor stores'],['payroll','Bulk payments'],['plans','Payment plans'],['invoices','Invoices'],['history','Payment history'],['agreements','Agreements'],['payments','Payment accounts'],['beneficiaries','Beneficiaries'],['vendor','Vendor account']]){
   await nav(path,name);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),path);
  }
+ await nav('preferences','Dashboard settings');
+ const previousWidget=await page.locator('input[name="show-news"]').elementHandle();
+ await page.locator('input[name="show-news"]').uncheck();
+ await page.getByRole('button',{name:'Save dashboard'}).click();
+ await previousWidget.waitForElementState('hidden');
+ await page.locator('input[name="show-news"]:not(:checked)').waitFor();
+ await nav('dashboard','Overview');
+ assert.equal(await page.getByRole('heading',{name:'Recent updates'}).count(),0);
+ const manifest=await (await page.request.get(base+'/manifest.webmanifest')).json();
+ assert.equal(manifest.display,'standalone');
+ assert.equal((await page.request.get(base+manifest.icons[1].src)).status(),200);
  assert.deepEqual(errors,[]);console.log('Acceptance browser smoke passed: member request, two-person response, incident creation, assurance screens, French, Afrikaans and Portuguese locales, skip link, responsive width.');
 }finally{await browser.close()}

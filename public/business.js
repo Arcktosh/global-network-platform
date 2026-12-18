@@ -27,13 +27,23 @@ export function business({api,e,card,metric,header,row,chip,input,form,hidden,op
    '<div class="grid">'+(list||card('Currencies','No active assets yet.'))+'</div>';
  }
  async function store(){
-  const [list,v,f]=await Promise.all([api('/store?offset='+offset+'&q='+encodeURIComponent(search)),api('/vendor'),api('/finance')]);
+  const [p,list,v,f]=await Promise.all([api('/payments'),api('/store?offset='+offset+'&q='+encodeURIComponent(search)),api('/vendor'),api('/finance')]);
   const active=f.assets.filter(a=>a.active);
-  const editor=v.vendor?.state==='approved'&&active.length?expand('Publish a listing',secured('list',field('Product or service','title',90)+textArea('Description','description','',500)+assets(active)+field('Unit price','price',58),'Publish listing')):'';
+  const editor=v.vendor?.state==='approved'&&active.length?expand('Publish a listing',secured('list',field('Product or service','title',90)+textArea('Description','description','',500)+assets(active)+field('Unit price','price',58)+'<label class="check"><input type="checkbox" name="subscription"> Offer monthly subscription</label>','Publish listing')):'';
+  function subscription(x){
+   const a=f.assets.find(a=>a.id===x.asset_id),payee=p.people.find(y=>y.id===x.connection);
+   if(!x.subscription||!p.enabled||p.restriction||!a?.policy_enabled||!payee)return '';
+   const sources=[['payment','Main payment account'],...p.named.map(n=>[n.id,n.label])].filter(([id])=>!payee.source_account||payee.source_account===id);
+   const summary=x.business_name+' · '+x.title+' · Monthly debit '+display(a,String(BigInt(x.price)+BigInt(a.transfer_fee)))+' · '+a.network+' including non-refundable fee '+money(a.transfer_fee,a.scale);
+   return expand('Subscribe monthly',secured('subscription',msg(summary)+hidden('summary',summary)+hidden('listing',x.id)+hidden('key',crypto.randomUUID())+
+    hidden('asset',a.id)+hidden('cap',x.price)+hidden('fee',a.transfer_fee)+hidden('beneficiary',x.connection)+select('From','from',options(sources))+
+    input('First payment (UTC)','start','datetime-local')+num('Monthly payments','runs',2,36,3),'Review subscription'));
+  }
   const cards=list.map(x=>card(x.title,row(x.business_name,x.member_no,chip(x.network))+'<p>'+e(x.description)+'</p><strong>'+e(display(x,x.price))+'</strong>'+
    (x.mine?expand('Manage listing',secured('retire',hidden('id',x.id),'Retire listing')):!x.connection?link('beneficiaries','Connect to vendor'):
-    form('biz-order',hidden('id',x.id)+hidden('key',crypto.randomUUID())+num('Quantity','quantity',1,1000,1)+btn('Create invoice'))))).join('');
-  return header('Vendor stores','Search by vendor, member number or product. Orders create a 24-hour invoice for separate payment.',link('invoices','Invoices'))+
+    form('biz-order',hidden('id',x.id)+hidden('key',crypto.randomUUID())+num('Quantity','quantity',1,1000,1)+btn('Create invoice'))+
+    form('biz-add',hidden('id',x.id)+btn('Add to cart','secondary'))+subscription(x)))).join('');
+  return header('Vendor stores','Search by vendor, member number or product. Orders create a 24-hour invoice for separate payment.',link('cart','Shopping cart')+link('store-orders','Store orders'))+
    '<div class="stack">'+card('Catalogue',form('biz-search',input('Search stores','q','search',search,'maxlength="80"')+btn('Search'))+editor)+
    '<div class="grid">'+(cards||msg('No listings on this page.'))+'</div>'+pager(list,40)+'</div>';
  }
@@ -113,8 +123,13 @@ export function business({api,e,card,metric,header,row,chip,input,form,hidden,op
    case 'page':offset=Number(d.offset);return;
    case 'days':days=Number(d.days);return;
    case 'search':search=d.q;offset=0;return;
-   case 'list':return post('/store',{...d,price:units(d.price,Number(selected('asset').dataset.scale))});
+   case 'list':return post('/store',{...d,subscription:!!d.subscription,price:units(d.price,Number(selected('asset').dataset.scale))});
    case 'retire':return post('/store/'+d.id+'/retire',proof);
+   case 'add':await post('/cart/'+d.id+'/quantity',{quantity:1});location.hash='cart';return false;
+   case 'subscription':{
+    if(!confirm(d.summary+' · '+d.runs+' payments from '+selected('from').text+' starting '+d.start+' UTC. Authorize automatic payments?'))return false;
+    return post('/plans',{...d,cadence:'monthly',to:'payment',runs:Number(d.runs),start:new Date(d.start+'Z').toISOString()});
+   }
    case 'order':{
     const result=await post('/store/'+d.id+'/order',{key:d.key,quantity:Number(d.quantity)});
     location.hash='invoices/'+result.id;return false;

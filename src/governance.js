@@ -54,6 +54,16 @@ export async function captureReconciliation(db,actor=null){
  VALUES(CASE WHEN $1::uuid IS NULL THEN (now() AT TIME ZONE 'UTC')::date END,$1) ON CONFLICT(run_day) DO NOTHING RETURNING id`,[actor]);
  if(!r)return null;
  const findings=await db.query('INSERT INTO reconciliation_findings(run_id,code,asset_id,entity_key,expected,observed) SELECT $1,code,asset_id,entity_key,expected,observed FROM financial_exceptions',[r.id]);
+ if(!actor)await db.query(`WITH movements AS (
+  SELECT debit_id id,-amount delta FROM journal UNION ALL SELECT credit_id,amount FROM journal
+ ), expected AS (SELECT id,sum(delta) balance FROM movements GROUP BY id), counts AS (
+  SELECT asset_id,count(*) n FROM journal GROUP BY asset_id)
+ INSERT INTO daily_reports(run_id,asset_id,member_total,fee_total,net,differences,postings)
+ SELECT $1,a.id,coalesce(sum(c.balance) FILTER(WHERE c.user_id IS NOT NULL),0),
+  coalesce(sum(c.balance) FILTER(WHERE c.kind='fees'),0),coalesce(sum(c.balance),0),
+  count(*) FILTER(WHERE c.balance<>coalesce(e.balance,0)),coalesce(k.n,0)
+ FROM assets a LEFT JOIN accounts c ON c.asset_id=a.id LEFT JOIN expected e ON e.id=c.id
+ LEFT JOIN counts k ON k.asset_id=a.id GROUP BY a.id,k.n`,[r.id]);
  await audit(db,actor,'finance.reconciliation_captured',r.id,{findings:findings.rowCount});return {id:r.id,findings:findings.rowCount};
 }
 const accessSnapshot=`jsonb_build_object('role_id',r.id,'role',r.label,'assignment_active',s.active,'role_active',r.active,'status',u.status,'assigned_at',s.assigned_at,'mfa_enabled',u.mfa_secret IS NOT NULL,'recovery_required',u.mfa_recovery_required,'passkey_enrolled',EXISTS(SELECT 1 FROM passkeys k WHERE k.user_id=u.id),'permissions',ARRAY(SELECT p.permission FROM effective_permissions p WHERE p.role_id=r.id ORDER BY p.permission))`;
