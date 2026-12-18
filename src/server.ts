@@ -75,7 +75,11 @@ export function createApp(){
  });
  return app;
 }
-if(process.argv[1]===fileURLToPath(import.meta.url)){
+// Hosted Express imports a handler. The standalone process owns its listener.
+const hosted = process.env.VERCEL === '1';
+if (hosted) await assertReady(pool);
+export default hosted ? createApp() : undefined;
+if(!hosted && process.argv[1]===fileURLToPath(import.meta.url)){
  await assertReady(pool);
  const server=createApp().listen(config.port,()=>console.log('Global Network Platform listening on '+config.port));
  server.requestTimeout=30000;
