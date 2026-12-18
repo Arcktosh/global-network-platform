@@ -18,8 +18,8 @@ export function statementRoutes(app){
   const data=await tx(async db=>{
    await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
    const totals=(await db.query(`WITH movements AS (
-     SELECT j.asset_id,d.kind,-j.amount AS delta,j.created_at FROM journal j JOIN accounts d ON d.id=j.debit_id WHERE d.user_id=$1
-     UNION ALL SELECT j.asset_id,c.kind,j.amount,j.created_at FROM journal j JOIN accounts c ON c.id=j.credit_id WHERE c.user_id=$1
+     SELECT j.asset_id,COALESCE((SELECT 'Account · '||label FROM payment_accounts WHERE id=d.payment_account),d.kind) AS kind,-j.amount AS delta,j.created_at FROM journal j JOIN accounts d ON d.id=j.debit_id WHERE d.user_id=$1
+     UNION ALL SELECT j.asset_id,COALESCE((SELECT 'Account · '||label FROM payment_accounts WHERE id=c.payment_account),c.kind) AS kind,j.amount,j.created_at FROM journal j JOIN accounts c ON c.id=j.credit_id WHERE c.user_id=$1
     ) SELECT a.symbol,a.network,a.scale,m.kind,
     COALESCE(sum(m.delta) FILTER(WHERE m.created_at<$2),0)::text opening,
     COALESCE(sum(m.delta) FILTER(WHERE m.created_at>=$2 AND m.created_at<$3 AND m.delta>0),0)::text credits,
@@ -27,7 +27,7 @@ export function statementRoutes(app){
     COALESCE(sum(m.delta) FILTER(WHERE m.created_at<$3),0)::text closing
     FROM movements m JOIN assets a ON a.id=m.asset_id WHERE m.created_at<$3 GROUP BY a.id,m.kind ORDER BY a.symbol,a.network,m.kind`,[user,period.start,period.end])).rows;
    const entries=(await db.query(`SELECT j.id,j.kind,j.created_at,j.amount::text,a.symbol,a.network,a.scale,
-   CASE WHEN d.user_id=$1 THEN d.kind ELSE 'external' END AS source, CASE WHEN c.user_id=$1 THEN c.kind ELSE 'external' END AS destination
+   CASE WHEN d.user_id=$1 THEN COALESCE((SELECT 'Account · '||label FROM payment_accounts WHERE id=d.payment_account),d.kind) WHEN j.kind='member_transfer' THEN 'member' ELSE 'external' END AS source, CASE WHEN c.user_id=$1 THEN COALESCE((SELECT 'Account · '||label FROM payment_accounts WHERE id=c.payment_account),c.kind) WHEN j.kind='member_transfer' THEN 'member' ELSE 'external' END AS destination
    FROM journal j JOIN accounts d ON d.id=j.debit_id JOIN accounts c ON c.id=j.credit_id JOIN assets a ON a.id=j.asset_id
    WHERE (d.user_id=$1 OR c.user_id=$1) AND j.created_at>=$2 AND j.created_at<$3 ORDER BY j.created_at,j.id LIMIT 10001`,[user,period.start,period.end])).rows;
    if(entries.length>10000)throw httpError(413,'Statement has more than 10,000 entries; choose a shorter date range');

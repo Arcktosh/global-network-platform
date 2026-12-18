@@ -1,3 +1,4 @@
+import {searchParams} from './membership.js';
 import multer from 'multer';
 import net from 'node:net';
 import {randomUUID} from 'node:crypto';
@@ -68,7 +69,7 @@ export function documentRoutes(app,uploadLimiter){
   await audit(pool,req.session.id,'document.download',id);
   res.set({'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+u.filename+'"','Content-Length':String(data.length)}).send(data);
  });
- app.get('/api/admin/tickets',permit('tickets.review'),async (req,res)=>res.json((await pool.query(`SELECT t.*,u.id AS upload_id,u.user_id,u.filename,u.scan_status,u.payload_purged_at,u.byte_size,r.title,m.name,m.email FROM tickets t JOIN uploads u ON u.id=t.upload_id JOIN verification_requirements r ON r.id=u.requirement_id JOIN users m ON m.id=u.user_id ORDER BY (t.status='pending') DESC,t.created_at DESC LIMIT 300`)).rows));
+ app.get('/api/admin/tickets',permit('tickets.review'),async (req,res)=>res.json((await pool.query(`SELECT t.*,u.id AS upload_id,u.user_id,u.filename,u.scan_status,u.payload_purged_at,u.byte_size,r.title,m.name,m.email,m.member_no FROM tickets t JOIN uploads u ON u.id=t.upload_id JOIN verification_requirements r ON r.id=u.requirement_id JOIN users m ON m.id=u.user_id WHERE strpos(lower(concat_ws(' ',m.name,m.email,m.member_no,t.id,t.status,r.title)),lower($1))>0 ORDER BY (t.status='pending') DESC,t.created_at DESC,t.id LIMIT 100 OFFSET $2`,searchParams(req))).rows));
  app.post('/api/admin/tickets/:id/rescan',permit('tickets.review'),uploadLimiter,async(req,res)=>{
   const id=uuid(req.params.id);
   const status=await tx(async db=>{
@@ -119,7 +120,7 @@ export function documentRoutes(app,uploadLimiter){
    if(!r)throw httpError(404,'Reason not found'); await audit(db,req.session.id,'reason.saved',r.id);return r;
   });res.json(r);
  });
- app.get('/api/admin/members',permit('members.read'),async(req,res)=>res.json((await pool.query("SELECT id,name,email,phone,country,status,created_at,(email_verified_at IS NOT NULL) AS email_verified,(mfa_secret IS NOT NULL) AS mfa_enabled FROM users WHERE role='member' ORDER BY created_at DESC LIMIT 500")).rows));
+ app.get('/api/admin/members',permit('members.read'),async(req,res)=>res.json((await pool.query("SELECT id,member_no,name,email,phone,country,status,created_at,(email_verified_at IS NOT NULL) AS email_verified,(mfa_secret IS NOT NULL) AS mfa_enabled FROM users WHERE role='member' AND strpos(lower(concat_ws(' ',member_no,name,email,status,country)),lower($1))>0 ORDER BY created_at DESC,id LIMIT 100 OFFSET $2",searchParams(req))).rows));
  app.post('/api/admin/members/:id/status',permit('members.suspend'),async(req,res)=>{
   const id=uuid(req.params.id),status=req.body.status;if(!['verified','pending','suspended'].includes(status))throw httpError(400,'Invalid status');
   await tx(async db=>{

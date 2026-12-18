@@ -6,7 +6,7 @@ const encrypted=(value,context)=>seal(Buffer.from(value,'utf8'),context);
 const decrypted=(value,context)=>{if(value==null)return null;const data=unseal(value,context);try{return data.toString('utf8');}finally{data.fill(0);}};
 const policyFields=['verification_days','reminder_days','access_review_days','privacy_target_days','denied_retention_days','throttle_retention_days','risk_attempt_threshold'];
 const bounds=[[1,3650],[0,3649],[1,3650],[1,365],[1,3650],[1,365],[1,10000]];
-async function fresh(db,req,permission){
+export async function fresh(db,req,permission){
  const actor=req.session.id;
  await consumeMfa(db,actor,req.body.code,req.body.password);
  if(!await one(db,`SELECT u.id FROM users u JOIN staff_assignments a ON a.user_id=u.id JOIN staff_roles r ON r.id=a.role_id JOIN staff_role_permissions p ON p.role_id=r.id
@@ -20,7 +20,7 @@ async function policy(db,exclusive=false){
  await db.query('SELECT pg_advisory_xact_lock'+(exclusive?'':'_shared')+'(702001)');
  return one(db,'SELECT * FROM assurance_policy');
 }
-function memberOnly(req,res,next){if(req.session.role!=='member')throw httpError(403,'Member action only');next();}
+export function memberOnly(req,res,next){if(req.session.role!=='member')throw httpError(403,'Member action only');next();}
 function validDecision(v,values){if(!values.includes(v))throw httpError(400,'Invalid decision');return v;}
 async function purgeEligible(db,upload){
  return !!await one(db,'SELECT upload_id FROM denied_retention_candidates WHERE upload_id=$1 AND purge_enabled AND unblocked AND eligible_at<=now()',[upload]);

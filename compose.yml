@@ -14,6 +14,7 @@ x-app: &service
   environment:
     NODE_ENV: production
     ENABLE_GATEWAY: "false"
+    ENABLE_INTERNAL_TRANSFERS: "false"
     ENABLE_PURCHASE_SANDBOX: "false"
     ALLOW_UNSCANNED_DEMO: "false"
     PORT: "3000"

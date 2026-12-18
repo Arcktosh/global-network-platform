@@ -1,3 +1,5 @@
+import {internalRoutes} from './internal.js';
+import {membershipRoutes} from './membership.js';
 import express from 'express';
 import helmet from 'helmet';
 import {rateLimit} from 'express-rate-limit';
@@ -32,9 +34,11 @@ export function createApp(){
  staffRoutes(app,limit(900000,20));
  complianceRoutes(app);
  assuranceRoutes(app,limit(60000,40));
+ membershipRoutes(app,limit(60000,30));
  documentRoutes(app,limit(60000,8));
  communicationRoutes(app);
  financeRoutes(app,limit(60000,10));
+ internalRoutes(app,limit(60000,10),limit(60000,15));
  governanceRoutes(app,limit(60000,24));
  sandboxRoutes(app,limit(60000,30));
  statementRoutes(app);

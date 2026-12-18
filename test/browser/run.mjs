@@ -34,6 +34,8 @@ try{
    [id,'fixture-'+name+'@example.test',hash,'Test '+name,role,seal(Buffer.alloc(20,byte),'mfa:'+id)]);
   if(role==='admin')await db.query("INSERT INTO staff_assignments(user_id,role_id) SELECT $1,id FROM staff_roles WHERE code='owner'",[id]);
  }
+ await db.query("INSERT INTO member_fields(label,scope,kind,choices,required,sort_order) VALUES('Region','both','select',ARRAY['North','South'],true,1)");
+ await db.query("INSERT INTO member_agreements(title,version,body,digest,author) SELECT 'Test terms',1,'Test agreement',encode(sha256(convert_to('Test agreement','UTF8')),'hex'),id FROM users WHERE email='fixture-admin@example.test'");
 }finally{await db.end();}
 run('src/deployment-check.js');
 run('src/operations-worker.js');

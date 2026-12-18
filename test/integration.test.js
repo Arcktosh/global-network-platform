@@ -11,7 +11,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  // Run only against a disposable database. Synthetic scanner and provider; no real funds.
  const scanner=net.createServer(socket=>{let b=Buffer.alloc(0);socket.on('data',c=>{b=Buffer.concat([b,c]);if(b.length>14&&b.subarray(-4).equals(Buffer.alloc(4)))socket.write('stream: OK\0')})});
  await new Promise(r=>scanner.listen(0,'127.0.0.1',r)); t.after(()=>scanner.close());
- Object.assign(process.env,{DATABASE_URL:process.env.TEST_DATABASE_URL,MIGRATION_DATABASE_URL:process.env.TEST_DATABASE_URL,NODE_ENV:'production',APP_ORIGIN:'https://test.example',DATA_KEY:Buffer.alloc(32,5).toString('base64'),GATEWAY_SECRET:Buffer.alloc(32,9).toString('base64'),ENABLE_GATEWAY:'true',CLAMD_PORT:String(scanner.address().port),CLAMD_HOST:'127.0.0.1'});
+ Object.assign(process.env,{DATABASE_URL:process.env.TEST_DATABASE_URL,MIGRATION_DATABASE_URL:process.env.TEST_DATABASE_URL,NODE_ENV:'production',APP_ORIGIN:'https://test.example',DATA_KEY:Buffer.alloc(32,5).toString('base64'),GATEWAY_SECRET:Buffer.alloc(32,9).toString('base64'),ENABLE_GATEWAY:'true',ENABLE_INTERNAL_TRANSFERS:'true',CLAMD_PORT:String(scanner.address().port),CLAMD_HOST:'127.0.0.1'});
  const migration=spawnSync(process.execPath,['src/migrate.js'],{env:process.env,encoding:'utf8'});assert.equal(migration.status,0,migration.stderr);
  const pool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL});
  await pool.query("CREATE ROLE gnp_runtime LOGIN PASSWORD 'synthetic-runtime-only'");
@@ -199,6 +199,14 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const totals=(await admin.call('/admin/finance')).assets.find(a=>a.id===asset.id);assert.equal(totals.net,'0');assert.equal(totals.mismatched_accounts,0);
  await assert.rejects(runtimePool.query('UPDATE accounts SET balance=999 WHERE id=$1',[ac.vault.id]),/permission denied/);
  await assert.rejects(pool.query('DELETE FROM journal WHERE asset_id=$1',[asset.id]),/immutable/);
+ // Exercise a separate listener for independent request budgets without changing application limits.
+ const services=createApp().listen(0,'127.0.0.1');
+ await new Promise(resolve=>services.once('listening',resolve));
+ const previousBase=base;
+ base='http://127.0.0.1:'+services.address().port;
+ try{
+  await (await import('./member-services.js')).memberServices({admin,approver,adminMfa,member,m,payee:new Client(),password,asset,requirements,assessment,fresh,tokenFor,pool,runtimePool});
+ }finally{base=previousBase;services.close();}
  // Password reset revokes every existing session without weakening MFA.
  await assert.rejects(runtimePool.query('SELECT payload FROM mail_outbox LIMIT 1'),/permission denied/);
  const before=(await member.call('/account/sessions'));assert(before.some(x=>x.current));
@@ -414,7 +422,8 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const {runAssurance}=await import('../src/assurance.js');
  await pool.query("INSERT INTO auth_throttle(key,attempts,window_started_at) VALUES('old-synthetic-fixture',100,now()-interval '2 days')");
  const signals=await Promise.all([runAssurance(),runAssurance()]);
- assert.equal(signals.reduce((a,x)=>a+x.members,0),1);
+ assert.equal(signals.reduce((a,x)=>a+x.members,0),2);
+ assert.equal((await one(pool,"SELECT count(*)::int n FROM reverification_notices WHERE stage='due_soon'")).n,1);
  assert.equal((await one(pool,"SELECT count(*)::int n FROM reverification_notices WHERE case_id=$1 AND stage='expired'",[pastCase.id])).n,1);
  assert(!await one(pool,"SELECT key FROM auth_throttle WHERE key='old-synthetic-fixture'"));
  assert.equal((await member.call('/alerts')).filter(a=>a.kind==='assurance'&&a.title==='Membership review expired').length,1);
@@ -435,7 +444,7 @@ test('account, role, compliance, communication, ledger and isolated commerce int
  const invalidConfig=spawnSync(process.execPath,['--input-type=module','-e',"await import('./src/config.js')"],{env:{...process.env,ENABLE_PURCHASE_SANDBOX:'true'},encoding:'utf8'});
  assert.notEqual(invalidConfig.status,0);
  // Start a separate non-production instance pointed at the disposable fixture DB.
- const child=spawn(process.execPath,['--input-type=module','-e',"import {createApp} from './src/server.js'; const s=createApp().listen(0,'127.0.0.1',()=>console.log('SANDBOX_PORT='+s.address().port));"],{env:{...process.env,NODE_ENV:'test',ENABLE_GATEWAY:'false',ENABLE_PURCHASE_SANDBOX:'true'},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['--input-type=module','-e',"import {createApp} from './src/server.js'; const s=createApp().listen(0,'127.0.0.1',()=>console.log('SANDBOX_PORT='+s.address().port));"],{env:{...process.env,NODE_ENV:'test',ENABLE_GATEWAY:'false',ENABLE_INTERNAL_TRANSFERS:'false',ENABLE_PURCHASE_SANDBOX:'true'},stdio:['ignore','pipe','pipe']});
  let output='',stderr='';child.stderr.on('data',c=>stderr+=c);
  const port=await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Sandbox startup timeout '+stderr)),10000);child.on('exit',code=>{clearTimeout(timeout);reject(Error('Sandbox exit '+code+' '+stderr))});child.stdout.on('data',c=>{output+=c;const match=output.match(/SANDBOX_PORT=(\d+)/);if(match){clearTimeout(timeout);resolve(match[1]);}})});
  t.after(()=>child.kill());base='http://127.0.0.1:'+port;

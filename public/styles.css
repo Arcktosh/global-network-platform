@@ -34,3 +34,21 @@ dialog{border:1px solid var(--border);border-radius:18px;width:min(94vw,510px);p
 :focus-visible{outline:3px solid #2587a8;outline-offset:3px}
 main[tabindex="-1"]:focus{outline:none}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.member-ref{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;justify-content:space-between;margin-bottom:18px;padding:14px;background:#eef8f6;border-radius:12px;color:#165a55}
+.member-ref strong{font:600 14px ui-monospace,monospace;letter-spacing:.04em}
+.pockets{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));margin:16px 0}
+.pocket{padding:16px;min-width:0;overflow-wrap:anywhere;border:1px solid #cde3df;border-top:3px solid var(--accent);border-radius:12px;background:#f7fbfa}
+.pocket h3{font-size:14px;color:#385968;margin-bottom:9px}
+.pocket strong{font-size:1.18rem;font-variant-numeric:tabular-nums}
+.pocket .form{margin-top:14px}
+.agreement-copy{max-height:24rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 0;line-height:1.65}
+.digest{display:block;margin-top:12px;font-size:.74rem;color:#536476;overflow-wrap:anywhere}
+.doc summary{cursor:pointer;overflow-wrap:anywhere}
+.doc[open] summary{margin-bottom:12px}
+.doc .form,.doc .doc{margin-top:14px}
+.stack,.form,.auth-form,.doc,.form label{min-width:0;overflow-wrap:anywhere}
+.grid.settings-grid>.stack{align-content:start}
+.directory{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.directory .form{display:flex;gap:8px}
+.directory .form:first-child{flex:1 1 260px}
+.directory input{width:100%;min-width:0}
