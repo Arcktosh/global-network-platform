@@ -1,15 +1,21 @@
-import {navigation,setupNavigation,icon} from './navigation.js';
+import type {DashboardData} from './screens.js';
 import {protection} from './protection.js';
 import {plus} from './plus.js';
 import {business} from './business.js';
 import {planning} from './planning.js';
 import {services} from './services.js';
 import type {ApiRecord, Fields, NavItem, Result, Viewer} from './contracts.js';
-let enrolment:ApiRecord|undefined;
 import {performRegistration,performAuthentication} from './webauthn.js';
 import {translate} from './locales.js';
-const app=document.querySelector<HTMLElement>('#app')!,dialog=document.querySelector<HTMLDialogElement>('#dialog')!,dialogContent=document.querySelector<HTMLElement>('#dialog-content')!;
-let user:Viewer|null=null,csrf='',authMode='login',view='dashboard',requestId=0,openedThread:string|null=null,timer:ReturnType<typeof setTimeout>,authToken:string|null=null,complianceMember:string|null=null;
+import {memberNav,adminNav} from './sections.js';
+import type {Brand,Enrolment,Screen} from './screens.js';
+
+// One controller per mounted workspace. No session or credentials are kept at module scope.
+export function mountPortal(app:HTMLElement,section:string,show:(screen:Screen)=>void){
+const lifetime=new AbortController(),signal=lifetime.signal;
+let enrolment:Enrolment|undefined;
+const dialog=document.querySelector<HTMLDialogElement>('#dialog')!,dialogContent=document.querySelector<HTMLElement>('#dialog-content')!;
+let user:Viewer|null=null,csrf='',authMode=section==='forgot-password'?'forgot':section==='register'?'register':'login',view='dashboard',requestId=0,openedThread:string|null=null,timer:ReturnType<typeof setTimeout>,authToken:string|null=null,complianceMember:string|null=null;
 const e=(x:unknown)=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const locale=()=>user?.locale||brandConfig.default_locale||'en-ZA';
 const t=(x:string)=>translate(locale(),x);
@@ -27,66 +33,48 @@ const hidden=(name:string,value:unknown)=>'<input type="hidden" name="'+name+'" 
 const form=(action:string,content:string)=>'<form class="form" data-action="'+action+'">'+content+'</form>';
 const option=(value:unknown,label:unknown,selected=false)=>'<option value="'+e(value)+'" '+(selected?'selected':'')+'>'+e(label)+'</option>';
 const select=(label:string,name:string,options:string)=>'<label>'+e(t(label))+'<select name="'+name+'" required>'+options+'</select></label>';
-let brandConfig:{display_name:string;member_label:string;default_locale?:string;contact?:string;has_logo?:boolean;locales?:ApiRecord[]}={display_name:'Global Network',member_label:'Member services'};
-const brand=()=>'<div class="brand">'+(brandConfig.has_logo?'<img class="brand-logo" src="/api/branding/logo" alt="">':'<span class="brand-mark" aria-hidden="true">'+e(brandConfig.display_name.slice(0,1).toUpperCase())+'</span>')+'<span>'+e(brandConfig.display_name)+'<small>'+e(brandConfig.member_label)+'</small>'+(brandConfig.contact?'<small>'+e(brandConfig.contact)+'</small>':'')+'</span></div>';
-const memberNav:NavItem[]=[['dashboard','⌂','Overview'],['protection','◇','Account protection'],['portfolio','◫','Portfolio'],['store','▤','Vendor stores'],['cart','▣','Shopping cart'],['store-orders','≡','Store orders'],['requests','↗','Payment requests'],['sharing','♙','Shared accounts'],['transactions','⌕','Transaction search'],['preferences','⚙','Dashboard settings'],['payroll','⇄','Bulk payments'],['funds','◈','My funds'],['payments','▣','Payment accounts'],['plans','◷','Payment plans'],['invoices','▤','Invoices'],['history','↔','Payment history'],['beneficiaries','♙','Beneficiaries'],['vendor','◇','Vendor account'],['agreements','▤','Agreements'],['documents','▤','Documents'],['purchases','▣','Purchases'],['sandbox','◇','Practice purchases'],['statement','▥','Statements'],['messages','✉','Messages'],['news','▧','Newsletter'],['alerts','◉','Alerts'],['privacy','▤','Privacy requests'],['profile','⚙','Profile & security']];
+let brandConfig:Brand={display_name:'Global Network',member_label:'Member services'};
 const can=(permission:string)=>!!user?.permissions?.includes(permission);
-const adminNav:NavItem[]=[['dashboard','⌂','Overview'],['protection','◇','Account protection'],['daily','▤','Daily reconciliation','finance.read'],['succession','◇','Succession review','succession.review'],['analytics','◫','Financial analytics','finance.read'],['markets','⇄','Currencies and rates','finance.policy'],['freezes','◇','Member freezes','members.suspend'],['holds','◉','Spending restrictions','members.suspend'],['identity','◇','Organizations and notices','branding.manage'],['roles','♙','Role hierarchy','staff.manage'],['tickets','▤','Review tickets','tickets.review'],['members','♙','Members','members.read'],['setup','⚙','Forms & agreements','membership.configure'],['vendors','◇','Vendor reviews','vendors.review'],['payment-review','◇','Payment review','finance.review'],['reports','▥','Network reports','membership.report|finance.read'],['compliance','◈','Compliance review','compliance.review|compliance.approve'],['configuration','⚙','Requirements & reasons','configuration.manage'],['messages','✉','Messages','support.manage'],['news','▧','Newsletter','newsletter.manage'],['announcements','◉','Announcements','newsletter.manage'],['staff','♙','Staff access','staff.manage'],['delivery','✉','Email delivery','delivery.read'],['finance-admin','◈','Financial oversight','finance.read'],['governance','◈','Financial governance','finance.read'],['reconciliation','▥','Ledger reports','finance.read'],['exceptions','▥','Financial exceptions','finance.read'],['access-reviews','♙','Access reviews','access.review'],['assurance','◷','Assurance policy','assurance.policy'],['privacy-admin','▤','Privacy management','privacy.manage'],['incidents','◈','Security incidents','security.incidents'],['sandbox-admin','◇','Practice commerce','sandbox.manage'],['audit','▥','Audit activity','audit.read'],['operations','◷','Operations','audit.read'],['branding','⚙','Branding','branding.manage'],['alerts','◉','Alerts'],['profile','◉','Profile & security']];
 function money(units:string,scale:number){const s=String(units).padStart(scale+1,'0');if(!scale)return s;const integer=s.slice(0,-scale),decimal=s.slice(-scale).replace(/0+$/,'');return integer+(decimal?'.'+decimal:'');}
 function units(amount:string,scale:number){if(!/^\d+(\.\d+)?$/.test(amount))throw Error('Enter a valid decimal amount');const [whole,fraction='']=amount.split('.');if(fraction.length>scale)throw Error('Too many decimal places for this asset');const result=BigInt(whole+fraction.padEnd(scale,'0')).toString();if(result==='0'||result.length>38)throw Error('Enter a positive amount');return result;}
 function toast(msg:string,fail=false){const t=document.querySelector<HTMLElement>('#toast')!;t.textContent=msg;t.className='show'+(fail?' fail':'');clearTimeout(timer);timer=setTimeout(()=>t.className='',5000);}
 async function api<P extends string,M extends string='GET'>(path:P,method:M='GET' as M,body?:unknown):Promise<Result<P,M>>{
  const headers:Record<string,string>={};if(method!=='GET'){headers['x-csrf-token']=csrf;if(!(body instanceof FormData))headers['Content-Type']='application/json';}
- const r=await fetch('/api'+path,{method,headers,credentials:'same-origin',body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});
+ const r=await fetch('/api'+path,{signal,method,headers,credentials:'same-origin',body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});
  const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');return data;
 }
 async function refreshSession(){const d=await api('/session');user=d.user;csrf=user?.csrf||'';}
 function captureAuthLink(){
  const m=location.hash.match(/^#(verify-email|reset-password|staff-invite)\/([A-Za-z0-9_-]{43})$/);
- if(m){authMode=m[1];authToken=m[2];history.replaceState(null,'',location.pathname+location.search);}
+ if(m){authMode=m[1];authToken=m[2];history.replaceState(history.state,'',location.pathname+location.search);}
 }
 function showCodes(codes:string[]){
  dialogContent.innerHTML='<h2>Save your recovery codes</h2><p>Each code can be used once if you lose your authenticator. Store them somewhere safe. They will not be displayed again.</p><div class="stack">'+codes.map(c=>'<div class="secret">'+e(c)+'</div>').join('')+'</div>';
  dialog.querySelector('form[method=dialog] button')!.textContent='Done — codes saved';dialog.showModal();
 }
-dialog.addEventListener('close',()=>{dialogContent.replaceChildren();dialog.querySelector('form[method=dialog] button')!.textContent='Cancel'});
-function authScreen(){document.documentElement.lang=locale();
- const isMfa=!!user?.mfa_enabled&&(!user?.mfa_verified||(user?.passkey_enrolled&&user?.mfa_method!=='passkey')), recovery=!!user?.recovery_only;
- let heading='Welcome back',desc='Sign in to manage your Global Network account.',content='';
- const back='<p class="auth-switch"><button class="link-button" data-click="auth-login">' +e(t('Back to sign in'))+'</button></p>';
- if(authToken&&authMode==='verify-email'){heading='Verify your email';desc='Confirm this email belongs to your Global Network account.';content=form('verify-email',hidden('token',authToken)+btn('Confirm email'))+back;}
- else if(authToken&&authMode==='reset-password'){heading='Reset your password';desc='Create a new password. Your existing authenticator will still be required.';content=form('reset-password',hidden('token',authToken)+input('New password','password','password','','required minlength="12" maxlength="128" autocomplete="new-password"')+btn('Reset password'))+back;}
- else if(authToken&&authMode==='staff-invite'){heading='Accept staff invitation';desc='Set a staff password and enroll an authenticator after signing in.';content=form('staff-accept',hidden('token',authToken)+input('New password','password','password','','required minlength="16" maxlength="128" autocomplete="new-password"')+btn('Accept invitation'))+back;}
- else if(recovery){heading='Replace authenticator';desc='This limited recovery session cannot access account information or financial functions.';content=form('recovery-setup',input('Confirm password','password','password','','required autocomplete="current-password"')+btn('Set up new authenticator'))+'<div id="mfa-enroll"></div>'+form('logout',btn('Sign out','secondary'));}
- else if(isMfa){heading='Verify sign-in';desc=user!.passkey_enrolled?'Verify using your enrolled passkey. If lost, a recovery code resets all enrolled passkeys.':'Use your authenticator or a saved single-use recovery code.';content=(!user!.mfa_recovery_required?(user!.passkey_enrolled?form('passkey-login',btn('Sign in with passkey')):form('mfa-login',input('Authenticator code','code','text','','required inputmode="numeric" maxlength="6" autocomplete="one-time-code"')+btn('Verify sign-in'))):'')+'<details class="doc"><summary>Use a recovery code</summary>'+form('recovery-start',input('Recovery code','code','text','','required minlength="43" maxlength="43" autocomplete="off"')+btn('Start recovery','secondary'))+'</details>'+form('logout',btn('Sign out','secondary'));}
- else if(authMode==='forgot'){heading='Forgot your password?';desc='We will send reset instructions to your verified email if your account is eligible.';content=form('forgot-password',input('Email address','email','email','','required autocomplete="email"')+btn('Request reset link'))+back;}
- else{const register=authMode==='register';heading=register?'Create your account':'Welcome back';desc=register?'Register and verify your email before membership approval.':desc;
- content=form(register?'register':'login',(register?input('Full name','name','text','','required maxlength="120" autocomplete="name"'):'')+input('Email address','email','email','','required autocomplete="email" maxlength="254"')+input('Password','password','password','','required maxlength="128" '+(register?'minlength="12" autocomplete="new-password"':'autocomplete="current-password"'))+(register?svc.registration(enrolment!):'')+btn(register?'Create account':'Sign in'))+(register?'':'<p class="auth-switch"><button class="link-button" data-click="forgot">Forgot password?</button></p>')+'<p class="auth-switch">'+e(t(register?'Already a member?':'New here?'))+' <button class="link-button" data-click="auth-mode">'+e(t(register?'Sign in':'Create account'))+'</button></p>';}
- app.innerHTML='<div class="auth-layout"><section class="auth-art">'+brand()+'<div class="intro"><h1>Your network.<br>Your financial future.</h1><p>Manage membership, verification and communications securely in one place.</p></div></section><section class="auth-main"><div class="auth-form"><h1>'+e(t(heading))+'</h1><p>'+e(t(desc))+'</p>'+content+'</div></section></div>';
-}
-function shell(content:string,nav:NavItem[]){
- const navHtml=navigation(nav,user!.role,view,t,e);
- const warning=user!.spending_frozen?'<a class="frozen-warning" href="#protection">'+icon('shield')+e(t('Spending frozen'))+' · '+e(t('Account protection'))+' →</a>':'';
+dialog.addEventListener('close',()=>{dialogContent.replaceChildren();dialog.querySelector('form[method=dialog] button')!.textContent='Cancel'},{signal});
+function authScreen(){
  document.documentElement.lang=locale();
- app.innerHTML='<a class="skip-link" href="#content" data-click="skip-content">'+e(t('Skip to main content'))+'</a><div class="shell"><aside class="sidebar">'+brand()+navHtml+'<div class="side-bottom"><div class="chip good">' +e(t('Secure session'))+'</div><p>' +e(t('Manage your access in profile settings.'))+'</p></div></aside><div class="main"><header class="topbar"><div class="toolbar"><button class="menu-toggle" aria-controls="nav-drawer" aria-label="'+e(t('Open navigation'))+'" aria-expanded="false">☰</button><span class="crumb">'+e(t(nav.find(n=>n[0]===view)?.[2]||'Workspace'))+'</span></div><div class="top-right"><a href="#protection" class="safety-link" aria-label="'+e(t('Account protection'))+'" title="'+e(t('Account protection'))+'">'+icon('shield')+'</a>'+(user!.role==='member'?'<a href="#alerts" aria-label="'+e(t('Alerts'))+'">'+icon('bell')+'</a>':'<span class="chip info">'+e(user!.staff_role||'Administrator')+'</span>')+'<a class="avatar" href="#profile"><span class="avatar-circle">'+e(user!.name.slice(0,2).toUpperCase())+'</span><span class="top-user">'+e(user!.name)+'<small>'+e(t(user!.role==='admin'?'Administrator':'Member'))+'</small></span></a><button class="link-button" data-click="logout">'+e(t('Sign out'))+'</button></div></header><main class="container" id="content" tabindex="-1">'+warning+content+'</main></div></div><dialog id="nav-drawer" class="drawer" aria-label="'+e(t('Open navigation'))+'"></dialog>';
- setupNavigation(app);
+ show({kind:'auth',brand:brandConfig,user,mode:authMode,token:authToken,enrolment,t});
+}
+function shell(content:string|DashboardData,nav:NavItem[]){
+ document.documentElement.lang=locale();
+ show({kind:'workspace',brand:brandConfig,user:user!,view,nav,content,t});
 }
 function metric(label:string,value:unknown,detail:string,icon:string){return '<section class="card"><div class="statline"><p>'+e(t(label))+'</p><span class="metric-icon" aria-hidden="true">'+icon+'</span></div><div class="metric">'+e(value)+'</div><small>'+e(detail)+'</small></section>'}
 function row(heading:unknown,desc:unknown,right=''){return '<div class="list-row"><div class="text-body"><h3>'+e(heading)+'</h3><p>'+e(desc)+'</p></div>'+right+'</div>'}
 const securityFields=()=>'<div class="form-row">'+input('Confirm password','password','password','','required autocomplete="current-password"')+input('Authenticator code','code','text','','required inputmode="numeric" maxlength="6" autocomplete="one-time-code"')+'</div>';
-async function dashboard(){
+async function dashboard():Promise<DashboardData>{
  if(user!.role==='admin'){
   const [counts,tickets]=await Promise.all([api('/admin/overview'),can('tickets.review')?api('/admin/tickets'):[]]);
-  const stats=(can('tickets.review')?metric('Pending tickets',counts.tickets,'Documents awaiting a decision','▤'):'')+(can('members.read')?metric('Pending members',counts.members,'Awaiting verification','♙'):'')+(can('support.manage')?metric('Open conversations',counts.conversations,'Member support','✉'):'')+(counts.assessments!==undefined?metric('Compliance cases',counts.assessments,'Awaiting independent decision','◈'):'');
-  return header('Back office overview','Access is limited to your assigned responsibilities.')+'<div class="stack"><div class="hero card"><span class="eyebrow">'+e(user!.staff_role||'Staff')+'</span><h2>Good to see you, '+e(user!.name.split(' ')[0])+'.</h2><p>Select an authorized workspace from the navigation.</p></div>'+(counts.releases?'<a href="#freezes" class="frozen-warning">'+icon('shield')+e(t('Member freezes'))+' · '+counts.releases+' '+e(t('Awaiting staff review'))+' →</a>':'')+'<div class="grid three">'+stats+'</div>'+(can('tickets.review')?card('Recent review tickets',tickets.length?tickets.slice(0,6).map(t=>row(t.title,t.name+' · '+date(t.created_at),chip(t.status))).join(''):empty('No submissions yet')):'')+'</div>';
+  return {role:'admin',counts,tickets};
  }
  const [layout,finance,documents,alerts,news,compliance]=await Promise.all([api('/layout'),api('/finance'),api('/documents'),api('/alerts'),api('/news'),api('/compliance/status')]);
- const schedule=compliance.schedule,first=finance.assets[0],pending=documents.filter(d=>d.required&&d.status!=='approved').length,unread=alerts.filter(a=>!a.read_at).length;
- const widgets:Record<string,string>={
-  vault:metric('Vault balance',first?money(first.vault,first.scale)+' '+first.symbol:'—',first?first.network:'No asset configured','◈'),payment:metric('Payment balance',first?money(first.payment,first.scale)+' '+first.symbol:'—',first?'Available for purchases':'No asset configured','▣'),documents:metric('Required documents',pending+' remaining',unread+' unread alerts','▤'),
-  checklist:card('Verification checklist',row('Email ownership','Verify your registered email.',user!.email_verified?chip('verified'):'<a href="#profile">Verify email</a>')+row('Compliance assessment','Independent membership review',chip(compliance.membership==='verified'&&!compliance.compliance_ready?'review required':compliance.case?.status||'not started'))+(documents.length?documents.slice(0,6).map(d=>row(d.title,d.required?'Required':'Optional',chip(d.status||'not submitted'))).join(''):empty('No active requirements'))),news:card('Recent updates',news.length?news.slice(0,4).map(n=>row(n.title,date(n.published_at),'<a href="#news">Read</a>')).join(''):empty('You’re up to date','New newsletters will appear here.'))
- };
- return header('Overview','Welcome back, '+user!.name.split(' ')[0]+'. '+new Date().toLocaleDateString(locale(),{dateStyle:'long'}))+'<div class="stack">'+(finance.agreementsCurrent?'':'<div class="alertbox"><a href="#agreements">Review updated member agreements →</a></div>')+'<section class="hero card"><span class="eyebrow">Membership '+e(user!.status)+'</span><h2>'+ (user!.status==='verified'?'Your account is verified.':'Complete your membership verification.')+'</h2><p>'+(user!.status==='verified'?'Manage your documents, funds and account preferences securely.':'Submit your required documents for review before financial services can be unlocked.')+'</p><a class="button" href="#'+(user!.status==='verified'?'funds':'documents')+'">'+(user!.status==='verified'?'View my funds':'Continue verification')+' →</a></section>'+(schedule?.stage==='expired'||schedule?.stage==='due_soon'?'<div class="alertbox"><strong>'+e(schedule.stage==='expired'?'Membership review expired':'Membership review due soon')+'</strong> · '+e(date(schedule.deadline))+' · <a href="#documents">Review documents</a></div>':'')+'<div class="actions"><a href="#preferences">Customize dashboard</a></div><div class="grid dashboard-layout">'+layout.widgets.filter(w=>w.active).map(w=>widgets[w.code]||'').join('')+'</div></div>';
+ const first=finance.assets[0];
+ return {role:'member',widgets:layout.widgets.filter(w=>w.active).map(w=>w.code),agreementsCurrent:finance.agreementsCurrent,
+  asset:first&&{network:first.network,vault:money(first.vault,first.scale)+' '+first.symbol,payment:money(first.payment,first.scale)+' '+first.symbol},
+  pending:documents.filter(d=>d.required&&d.status!=='approved').length,unread:alerts.filter(a=>!a.read_at).length,
+  documents:documents.slice(0,6),news:news.slice(0,4),compliance};
 }
 async function documentsPage(){
  const [docs,hist,compliance]=await Promise.all([api('/documents'),api('/documents/history'),api('/compliance/status')]);
@@ -276,19 +264,19 @@ async function loadBrand(){const d=await api('/branding');if(d?.display_name){br
 const svc=services({api,e,card,header,row,chip,input,form,hidden,option,select,btn,textArea,securityFields,can,money,units,date,me:()=>user!});
 const planner=planning({api,e,card,header,row,chip,input,form,hidden,option,select,btn,textArea,securityFields,money,units,date});
 const biz=business({api,e,card,metric,header,row,chip,input,form,hidden,option,select,btn,textArea,securityFields,money,units,date,can,loadBrand});
-const extra=plus({api,e,card,header,row,chip,input,form,hidden,option,select,btn,textArea,securityFields,money,units,date,checkbox});
+const extra=plus(signal,{api,e,card,header,row,chip,input,form,hidden,option,select,btn,textArea,securityFields,money,units,date,checkbox});
 const safety=protection({api,e,t,header,card,row,form,hidden,btn,securityFields,checkbox,date,me:()=>user!,refreshSession});
-const pages:Record<string,()=>Promise<string>>={...safety.pages,...extra.pages,...biz.pages,...planner.pages,...svc.pages,assurance:assurancePage,privacy:privacyPage,'privacy-admin':privacyAdminPage,incidents:incidentsPage,governance:governancePage,exceptions:exceptionsPage,'access-reviews':accessReviewsPage,announcements:announcementsPage,operations:operationsPage,branding:brandingPage,sandbox:sandboxPage,'sandbox-admin':sandboxAdmin,statement:()=>statementPage(false),reconciliation:()=>statementPage(true),dashboard,documents:documentsPage,funds:fundsPage,purchases:purchasesPage,messages:messagesPage,news:newsPage,alerts:alertsPage,profile:profilePage,tickets:ticketsPage,members:membersPage,configuration:configurationPage,'finance-admin':financeAdmin,audit:auditPage,compliance:compliancePage,staff:staffPage,delivery:deliveryPage};
+const pages:Record<string,()=>Promise<string|DashboardData>>={...safety.pages,...extra.pages,...biz.pages,...planner.pages,...svc.pages,assurance:assurancePage,privacy:privacyPage,'privacy-admin':privacyAdminPage,incidents:incidentsPage,governance:governancePage,exceptions:exceptionsPage,'access-reviews':accessReviewsPage,announcements:announcementsPage,operations:operationsPage,branding:brandingPage,sandbox:sandboxPage,'sandbox-admin':sandboxAdmin,statement:()=>statementPage(false),reconciliation:()=>statementPage(true),dashboard,documents:documentsPage,funds:fundsPage,purchases:purchasesPage,messages:messagesPage,news:newsPage,alerts:alertsPage,profile:profilePage,tickets:ticketsPage,members:membersPage,configuration:configurationPage,'finance-admin':financeAdmin,audit:auditPage,compliance:compliancePage,staff:staffPage,delivery:deliveryPage};
 async function render(){
  const id=++requestId;if(authToken||!user||user!.recovery_only||(user!.mfa_enabled&&(!user!.mfa_verified||(user!.passkey_enrolled&&user!.mfa_method!=='passkey')))){if(authMode==='register'&&!enrolment)authMode='login';authScreen();return;}
  const nav=(user!.role==='admin'?adminNav.filter(n=>!n[3]||n[3].split('|').some(can)):memberNav).filter(n=>!n[0].startsWith('sandbox')||user!.sandbox_enabled);
- view=planner.selectedInvoice()?'invoices':location.hash.slice(1)||'dashboard';if(!nav.some(n=>n[0]===view))view='dashboard';
+ view=planner.selectedInvoice()?'invoices':location.hash.slice(1)||section||'dashboard';if(!nav.some(n=>n[0]===view))view='dashboard';
  if(user!.role==='admin'&&!user!.mfa_enabled)view='profile';
  shell('<div class="card">Loading…</div>',nav);
  try{const content=await pages[view]();if(id===requestId)shell(content,nav);}
  catch(err){if(id===requestId)shell(header('Unable to load',(err instanceof Error?err.message:String(err)))+'<button class="secondary" data-click="refresh">Try again</button>',nav);}
 }
-window.addEventListener('hashchange',async()=>{safety.reset();extra.reset();biz.reset();planner.reset();captureAuthLink();directory={q:'',offset:0};inspected=null;openedThread=null;complianceMember=null;incidentId=null;await render();document.querySelector<HTMLElement>('#content')?.focus({preventScroll:true});});
+window.addEventListener('hashchange',async()=>{safety.reset();extra.reset();biz.reset();planner.reset();captureAuthLink();directory={q:'',offset:0};inspected=null;openedThread=null;complianceMember=null;incidentId=null;await render();requestAnimationFrame(()=>{if(!signal.aborted)document.querySelector<HTMLElement>('#content')?.focus({preventScroll:true});});},{signal});
 app.addEventListener('click',async event=>{
  const b=(event.target as Element).closest<HTMLElement>('[data-click]');if(!b)return;
  try{switch(b.dataset.click){
@@ -300,11 +288,11 @@ app.addEventListener('click',async event=>{
  case 'auth-mode':if(authMode!=='register')enrolment=await api('/enrolment');authMode=authMode==='login'?'register':'login';render();break;
  case 'thread':openedThread=b.dataset.id??null;await render();break;
  case 'logout':directory={q:'',offset:0};inspected=null;authMode='login';await api('/logout','POST',{});await refreshSession();await render();break;
- case 'refresh':await refreshSession();await render();break;
+ case 'refresh':await start();break;
  }}catch(err){toast((err instanceof Error?err.message:String(err)),true);}
-});
+},{signal});
 document.addEventListener('submit',async event=>{
- const f=(event.target as Element).closest<HTMLFormElement>('form[data-action]');if(!f)return;event.preventDefault();
+ const f=(event.target as Element).closest<HTMLFormElement>('form[data-action]');if(!f||(!app.contains(f)&&!dialog.contains(f)))return;event.preventDefault();
  const submit=f.querySelector<HTMLButtonElement>('button[type=submit]');if(submit?.disabled)return;if(submit)submit.disabled=true;
  const data=Object.fromEntries(new FormData(f)) as Fields,action=f.dataset.action!;
  try{
@@ -314,7 +302,7 @@ document.addEventListener('submit',async event=>{
  case 'directory-page':directory.offset=Number(data.offset);inspected=null;complianceMember=null;break;
  case 'member-details':inspected=data.number||null;break;
  case 'register':await api('/register','POST',svc.registrationData(data));authMode='login';toast('Registration received. Sign in to continue.');break;
- case 'login':await api('/login','POST',data);await refreshSession();if(!planner.selectedInvoice())location.hash='dashboard';break;
+ case 'login':await api('/login','POST',data);await refreshSession();if(!planner.selectedInvoice()&&!section)location.hash='dashboard';break;
  case 'mfa-login':await api('/mfa/login','POST',data);await refreshSession();break;
  case 'logout':directory={q:'',offset:0};inspected=null;authMode='login';await api('/logout','POST',{});await refreshSession();break;
  case 'profile':await api('/profile','PATCH',{...data,newsletter:!!data.newsletter});await refreshSession();break;
@@ -401,5 +389,18 @@ document.addEventListener('submit',async event=>{
  }
  if(reload){toast('Updated successfully.');await render();}
  }catch(err){toast((err instanceof Error?err.message:String(err)),true);}finally{if(submit)submit.disabled=false;}
-});
-try{captureAuthLink();await loadBrand();await refreshSession();await render()}catch(err){app.innerHTML=header('Connection unavailable',(err instanceof Error?err.message:String(err)))+'<button class="secondary" data-click="refresh">Retry</button>';}
+} ,{signal});
+async function start(){
+ try{
+  captureAuthLink();
+  await loadBrand();
+  await refreshSession();
+  if(!user && authMode==='register') enrolment=await api('/enrolment');
+  await render();
+ }catch(err){
+  if(!signal.aborted)show({kind:'error',message:err instanceof Error?err.message:'Connection unavailable'});
+ }
+}
+void start();
+return ()=>{lifetime.abort();clearTimeout(timer);requestId++;user=null;csrf='';authToken=null;};
+}

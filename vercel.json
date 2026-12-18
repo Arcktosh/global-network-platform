@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci --ignore-scripts --include=dev",
-  "buildCommand": "npm run build && mkdir -p public && cp -R dist/client/. public/",
+  "buildCommand": "npm run build && mkdir -p public && cp -R dist/web/_next public/_next && cp dist/web/sw.js public/",
   "framework": "express",
   "outputDirectory": "dist"
 }

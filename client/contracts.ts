@@ -19,6 +19,7 @@ export type NavItem = [id:string,icon:string,label:string,permission?:string];
 // Dynamic legacy endpoints and configurable forms can carry fields unknown at build time.
 export interface ApiRecord { [field:string]:any }
 export interface Responses {
+ '/enrolment':import('./screens.js').Enrolment;
  '/admin/freezes':ApiRecord[];
  '/admin/reasons':ApiRecord[];
  '/cart':{rows:ApiRecord[];digest:string};

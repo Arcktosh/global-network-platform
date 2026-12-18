@@ -2,11 +2,13 @@
 
 [Documentation](README.md) · [HTTP reference](api.md) · [Security](../SECURITY.md)
 
-## Framework decision
+## Web application
 
-Keep the existing Express and PostgreSQL backend for this release. Most screens are authenticated account or back-office workflows. Introducing Next.js would involve moving the browser rendering, routing, session handling and deployment together. It would still require explicit authorization at each public entry point.
+The [Next.js App Router](../client/app/) renders the home page and a static page for every entry in [the section registry](../client/sections.ts). Each page starts with a loading state. The [portal](../client/app/portal.tsx) loads branding, session state and authorized data from Express in the browser. The export contains no personalized HTML. Direct links such as `/agreements/` and older links such as `/#agreements` work. Email verification, invitation and recovery tokens stay in URL fragments until captured.
 
-Consider a Next.js frontend when public content needs server rendering or the interface would benefit from React components. Keep any future Server Actions behind the same identity, permission, ownership and transaction checks. Review the Next.js guidance on [data security](https://nextjs.org/docs/app/guides/data-security) and [HTTP endpoints](https://nextjs.org/docs/app/guides/backend-for-frontend) before introducing a new entry point.
+React owns authentication, registration, navigation and both dashboards. The [controller](../client/controller.ts) still coordinates existing TypeScript feature forms and their submission handlers. The workspace mounts their escaped markup through a single feature component. Preserve escaping for every dynamic value in those templates. Prefer JSX and typed data for new screens.
+
+Express is the sole API entry point. The browser can request any page shell, so hiding a navigation item never grants or revokes access. Keep session checks, CSRF protection, scoped permissions and financial transactions on the server. Keep the database, service modules and secrets out of client imports and public environment variables. See the Next.js [data security guide](https://nextjs.org/docs/app/guides/data-security).
 
 ## How a payment request travels
 
@@ -44,6 +46,8 @@ Service functions are internal server code. Direct callers such as workers do no
 
 ## Hosted builds
 
-The Docker builder compiles the TypeScript projects. Its runtime stage copies the compiled server, client and SQL with production dependencies. Express serves only `dist/client/` as web assets.
+The [build](../scripts/build.ts) compiles TypeScript, stages SQL and exports Next.js pages and assets to `dist/web/` alongside the classic service worker. The runtime image copies `dist/web/`, `dist/src/` and `dist/db/` and installs production dependencies. Next.js runs at build time and during local development. Express serves the export in production. Compiled test modules and raw client modules stay out of the web root.
 
-[Vercel configuration](../vercel.json) points the Express builder to `dist/`. The build stages compiled client assets under `public/`. The hosted entry point validates database readiness and exports an Express handler. The standalone process opens its own listener. A successful preview build does not establish database access, background workers, mail, scanner health or readiness for live funds.
+[Web middleware](../src/web.ts) hashes each exported page’s inline bootstrap scripts for the production Content Security Policy. Changing inline script bytes at a proxy will break hydration. Only versioned chunks under `/_next/static/` receive long-lived caching and bypass the application rate limit. API responses and HTML use `no-store`.
+
+[Vercel configuration](../vercel.json) points the Express builder to `dist/` and stages Next.js assets and the service worker under `public/`. HTML goes through Express for security headers. The hosted entry point validates database readiness and exports an Express handler. The standalone process opens its own listener. A successful preview build does not establish database access, background workers, mail delivery, scanner health or readiness for live funds.

@@ -17,7 +17,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=builder --chown=node:node /build/dist/src/ ./dist/src/
 COPY --from=builder --chown=node:node /build/dist/db/ ./dist/db/
-COPY --from=builder --chown=node:node /build/dist/client/ ./dist/client/
+COPY --from=builder --chown=node:node /build/dist/web/ ./dist/web/
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD node -e "fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

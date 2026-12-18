@@ -15,3 +15,6 @@
 !test/browser/
 !test/browser/*.ts
 **/node_modules/
+client/.next/
+client/out/
+client/next-env.d.ts
